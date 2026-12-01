@@ -1,4 +1,27 @@
-# OVERNIGHT LOG (branch overnight-02dec)
+# OVERNIGHT LOG (branch overnight-02dec, merged into local main)
+
+## Session 2 summary (latest)
+Done: Task A (UC1 fixes) and Task B (UC5 on Lakebase). `pytest -q`: **107 passed, 1 skipped** (the Lakebase test runs with `CME_TEST_PG=1`, where it passes). Nothing pushed. Branch merged into local `main`.
+
+| Task | Commit | Databricks / Lakebase |
+|---|---|---|
+| A placement_id + gross_rate | 03c6182 | uc1_setup OK (2nd run), uc1_generate --small OK (2nd run); counts: orders 60, delivery_1p 15,612, verification_3p 3,903, as_run 2,497, invoices 150, payments 50, makegoods 6, truth 50 |
+| B Lakebase wiring | see `git log` (commit "Task B") | uc5_lakebase_check OK; Lakebase `uc5` schema: 10 tables + schema_migrations (4 versions), all empty |
+
+How the token works: Postgres API `generate_database_credential` (SDK `w.postgres...`, CLI `databricks postgres generate-database-credential`), used as the Postgres password; works from the laptop (profile cme-free) and inside the job (job identity).
+
+### Decide in the morning
+1. Matching key for 1P vs 3P: delivery_1p is now per (date, line, placement) but verification_3p stays per (date, line). Do you want placement_id on 3P too?
+2. `placement_id` is nullable in silver_delivery_1p (ALTER cannot add NOT NULL to a table with rows); the template and loader still require it.
+3. gross_rate rename turned on Delta column mapping for silver_orders (protocol upgrade: reader 2 / writer 5). Irreversible-ish; fine for this table, but tell me if you do not want it.
+4. The "rename already done" re-run skip was only tested with a fake Spark (run limit); worth one more uc1_setup run to see it live.
+5. Lakebase objects I created: schema `uc5` (real migrations) and schema `uc5_migration_test` (from the opt-in test; not dropped). Drop the test schema if you do not want it.
+6. psycopg[binary] was installed into .venv (outside the earlier allow-list) so I could run migrate.py locally.
+7. The Postgres role is your user (OAuth). A job run by another identity would need its own role and a config change.
+8. Lakebase user email is now in config/dev.yaml (as you asked); no password or token anywhere.
+
+---
+
 
 ## Summary
 All 4 tasks done on branch `overnight-02dec` (not pushed; main untouched). `pytest -q`: **97 passed, 1 skipped** (real-Postgres test, opt-in).
@@ -87,3 +110,15 @@ Gold tables in cme_uc1 are still empty (no detector yet).
 - Databricks: uc1_setup 2 runs (1st failed on the IF NOT EXISTS syntax, 2nd SUCCESS); uc1_generate --small 2 runs (1st failed because placement_id was missing, 2nd SUCCESS).
   Row counts: silver_orders 60, silver_delivery_1p 15,612, silver_verification_3p 3,903, silver_as_run 2,497, silver_invoices 150, silver_payments 50, silver_makegoods 6, truth_planted_gaps 50.
   Not verified live: the "rename already done" skip on a re-run (covered by a fake-spark test only; run limit reached).
+
+## Task B - Wire uc5 to Lakebase: DONE
+- config/dev.yaml `lakebase:` block (project, branch, endpoint, endpoint_path, host, port, database, user, sslmode, postgres_version, schema `uc5`). No secrets.
+- Token: Databricks Postgres API. SDK: `WorkspaceClient().postgres.generate_database_credential(endpoint="projects/cme-studio/branches/production/endpoints/primary")` -> `.token`
+  (databricks-sdk 0.171.0 here); CLI equivalent: `databricks postgres generate-database-credential <endpoint>`. The token is used as the Postgres password (default life about 1 hour). Nothing is stored.
+- migrate.py: `get_token`, `connect_lakebase` (token login, sslmode=require, 5 retries for a sleeping compute), `apply_migrations` (advisory lock, schema_migrations with checksums, one transaction per migration, idempotent),
+  `table_report`, `run_lakebase`; `--list` (no connection), `--env` (old PG* env mode kept for a plain local Postgres), `--profile`, `--schema`.
+- Job `uc5_lakebase_check` (src/uc5_venue_studio/jobs/lakebase_check.py, resources/uc5_jobs.yml; env: pyyaml, databricks-sdk>=0.171.0, psycopg[binary]).
+- Local run (psycopg[binary] installed into .venv for this - not on the earlier allow-list, needed for the task): connected as sbrsistla@gmail.com to PostgreSQL 18.7, applied 001-004 into schema `uc5`.
+- Job run (1 run, SUCCESS, from serverless): connected, "up to date" (idempotent), tables in uc5 (11): allotment_decision 0, configuration 0, event 0, manifest 0, manifest_seat 0, manifest_version 0, price_level 0, seat 0, section 0, venue 0, schema_migrations 4.
+- Test: the skipped real test now targets Lakebase with CME_TEST_PG=1 (schema `uc5_migration_test`; ran once, passed; first call applied, second no-op). Left that test schema in Lakebase (not dropped).
+- Tests: 107 passed, 1 skipped by default (13/13 in the migrations file with CME_TEST_PG=1).

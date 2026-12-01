@@ -228,3 +228,4 @@ __marimo__/
 .pytest_cache/
 data/
 .claude/
+.vscode/

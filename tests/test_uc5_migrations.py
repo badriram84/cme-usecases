@@ -125,36 +125,85 @@ def test_cli_list_needs_no_connection(capsys):
     assert "001  venue_seats" in out and "004  allotment_decision" in out
 
 
-# Real Postgres tests only run when explicitly enabled (CME_TEST_PG=1) and psycopg is installed:
-# nothing in the default test run opens a connection.
+def test_lakebase_config_has_no_secret():
+    lb = migrate.lakebase_config()
+    assert lb["project"] == "cme-studio" and lb["branch"] == "production" and lb["endpoint"] == "primary"
+    assert lb["endpoint_path"] == "projects/cme-studio/branches/production/endpoints/primary"
+    assert lb["host"].startswith("ep-blue-frost-d8oz12fw.database.us-east-2") and lb["database"] == "databricks_postgres"
+    assert lb["sslmode"] == "require" and lb["postgres_version"] == 18
+    assert not any(k in lb for k in ("password", "token", "secret"))
+    assert "password" not in (ROOT / "config" / "dev.yaml").read_text(encoding="utf-8").lower()
+
+
+def test_token_comes_from_the_postgres_credential_api_and_is_the_password():
+    from types import SimpleNamespace
+    calls = []
+
+    def gen(endpoint, **kw):
+        calls.append(endpoint)
+        return SimpleNamespace(token="tok-123", expire_time=None)
+
+    w = SimpleNamespace(postgres=SimpleNamespace(generate_database_credential=gen))
+    lb = migrate.lakebase_config()
+    tok = migrate.get_token(lb, workspace_client=w)
+    assert tok == "tok-123" and calls == [lb["endpoint_path"]]
+    p = migrate.connection_params(lb, tok)
+    assert p["password"] == "tok-123" and p["sslmode"] == "require" and p["user"] == lb["user"]
+    assert p["host"] == lb["host"] and p["dbname"] == "databricks_postgres"
+    empty = SimpleNamespace(postgres=SimpleNamespace(generate_database_credential=lambda endpoint, **kw: SimpleNamespace(token=None)))
+    with pytest.raises(RuntimeError):
+        migrate.get_token(lb, workspace_client=empty)
+
+
+def test_connect_retries_then_gives_up(monkeypatch):
+    attempts = []
+
+    def boom(**params):
+        attempts.append(params)
+        raise OSError("compute waking up")
+
+    monkeypatch.setattr(migrate, "connect", boom)
+    monkeypatch.setattr(migrate.time, "sleep", lambda s: None)
+    with pytest.raises(OSError):
+        migrate.connect_lakebase(migrate.lakebase_config(), token="t", tries=3, log=lambda *_: None)
+    assert len(attempts) == 3 and all(a["password"] == "t" for a in attempts)
+
+
+def test_schema_name_is_validated():
+    with pytest.raises(ValueError):
+        migrate.apply_migrations(FakeConn(), migrate.list_migrations(), schema="x; DROP SCHEMA public")
+
+
+def test_job_and_resource_wired():
+    job = (ROOT / "src/uc5_venue_studio/jobs/lakebase_check.py").read_text(encoding="utf-8")
+    res = (ROOT / "resources/uc5_jobs.yml").read_text(encoding="utf-8")
+    assert "run_lakebase(profile=None)" in job
+    assert "uc5_lakebase_check:" in res and "psycopg[binary]" in res and "databricks-sdk" in res
+
+
+# The real test talks to Lakebase (token login, own schema `uc5_migration_test`), so it only runs when explicitly
+# enabled with CME_TEST_PG=1. Nothing in the default test run opens a connection.
 def _pg_available():
     if os.environ.get("CME_TEST_PG") != "1":
         return False
     try:
+        import databricks.sdk  # noqa: F401
         import psycopg  # noqa: F401
         return True
     except ImportError:
-        try:
-            import psycopg2  # noqa: F401
-            return True
-        except ImportError:
-            return False
+        return False
 
 
-@pytest.mark.skipif(not _pg_available(), reason="set CME_TEST_PG=1 with a local Postgres (PG* env vars) and psycopg")
-def test_apply_against_local_postgres():
+@pytest.mark.skipif(not _pg_available(), reason="set CME_TEST_PG=1 (needs databricks-sdk, psycopg and a signed-in cme-free profile)")
+def test_apply_against_lakebase():
+    from core.config import load_config
     schema = "uc5_migration_test"
-    conn = migrate.connect()
+    conn = migrate.connect_lakebase(profile=load_config()["workspace"]["profile"])
     try:
-        cur = conn.cursor()
-        cur.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
-        conn.commit()
-        assert migrate.apply_migrations(conn, schema=schema, log=lambda *_: None) == [1, 2, 3, 4]
-        assert migrate.apply_migrations(conn, schema=schema, log=lambda *_: None) == []
-        cur.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = %s", (schema,))
-        assert set(TABLES) <= {r[0] for r in cur.fetchall()}
+        first = migrate.apply_migrations(conn, schema=schema, log=lambda *_: None)
+        assert first in ([], [1, 2, 3, 4])                       # [] when an earlier run already applied them
+        assert migrate.apply_migrations(conn, schema=schema, log=lambda *_: None) == []   # idempotent
+        tables = dict(migrate.table_report(conn, schema))
+        assert set(TABLES) | {"schema_migrations"} <= set(tables) and tables["schema_migrations"] == 4
     finally:
-        conn.rollback()
-        conn.cursor().execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
-        conn.commit()
         conn.close()
