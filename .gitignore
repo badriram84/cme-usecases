@@ -226,3 +226,5 @@ __marimo__/
 .databricks/
 .venv/
 .pytest_cache/
+data/
+.claude/

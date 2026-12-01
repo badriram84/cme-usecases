@@ -52,6 +52,10 @@ def main() -> None:
     print(f"Tables in {a.catalog}.{a.schema} ({len(tables)}):")
     for t in tables:
         print("  -", t)
+    props = spark.sql(f"SHOW TBLPROPERTIES {a.catalog}.{a.schema}.gold_gap_findings").collect()
+    for r in props:
+        if r["key"].startswith("delta.constraints."):
+            print("constraint", r["key"], "=", r["value"])
 
 
 if __name__ == "__main__":
