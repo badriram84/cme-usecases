@@ -36,3 +36,5 @@ Two use cases on Databricks sharing one core library:
 ## Data rules
 - Money types: bronze may hold money as DOUBLE; silver and gold always cast money to `DECIMAL(18,2)` in SQL (amounts). Exceptions: unit rates are `DECIMAL(18,6)` and percentages `DECIMAL(9,6)`.
 - Mapping step order (core/reader): rename, defaults, strip_money, value_maps, date_formats, casts, drop_extra. Integer columns with thousands separators go under `strip_money`.
+- Findings: rules write findings only for amber, red or overpaid; green is never a finding. Overpaid is never recoverable (recoverable amount 0).
+- Schema changes go in new numbered SQL files under `sql/uc1/ddl` (or `sql/uc5/ddl`) as ALTER statements; never drop tables that may hold data.

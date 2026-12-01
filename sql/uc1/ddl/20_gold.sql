@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS ${catalog}.${schema}.gold_gap_findings (
   gap_code STRING NOT NULL COMMENT 'Gap type L1..L14',
   gap_amt DECIMAL(18,2) COMMENT 'Amount at stake',
   evidence STRING COMMENT 'JSON with the numbers and rows behind the finding',
-  band STRING COMMENT 'green | amber | red',
+  band STRING COMMENT 'amber | red | overpaid (green is never a finding)',
   confidence DOUBLE COMMENT 'Confidence, 0 to 1',
   created_at TIMESTAMP COMMENT 'When the finding was created'
 ) USING DELTA

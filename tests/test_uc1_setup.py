@@ -150,7 +150,7 @@ def test_setup_job_runs_all_ddl_with_fake_spark():
     sp = Fake()
     assert setup.run(sp, "workspace", "cme_uc1") == ["silver_orders"]
     creates = [s for s in sp.sql_log if s.startswith("CREATE TABLE")]
-    assert len(creates) == 10 and len([s for s in sp.sql_log if "ADD CONSTRAINT" in s]) == 4
+    assert len(creates) == 10 and len([s for s in sp.sql_log if "ADD CONSTRAINT" in s]) == 5
     assert all("workspace.cme_uc1." in s for s in creates) and all("workspace.cme_uc1." in s for s in creates)
     assert not any("${" in s for s in sp.sql_log)
 
@@ -244,3 +244,12 @@ def test_default_reasoning_effort():
     assert seen[0]["extra_body"] == {"reasoning_effort": "low"}
     assert seen[1]["extra_body"] == {"reasoning_effort": "high"}
     assert "extra_body" not in seen[2] and "extra_body" not in seen[3]
+
+
+def test_band_constraint_widened_with_alter_not_drop_table():
+    text = (DDL_DIR / "40_widen_findings_band.sql").read_text(encoding="utf-8")
+    stmts = split_statements(render_sql(text, {"catalog": "c", "schema": "s"}))
+    assert stmts[0].startswith("ALTER TABLE c.s.gold_gap_findings DROP CONSTRAINT IF EXISTS findings_band_ck")
+    assert "'overpaid'" in stmts[1] and "DROP TABLE" not in text.upper()
+    for f in DDL_DIR.glob("*.sql"):
+        assert "DROP TABLE" not in f.read_text(encoding="utf-8").upper(), f.name
