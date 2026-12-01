@@ -1,7 +1,32 @@
 # OVERNIGHT LOG (branch overnight-02dec)
 
 ## Summary
-(filled at the end)
+All 4 tasks done on branch `overnight-02dec` (not pushed; main untouched). `pytest -q`: **97 passed, 1 skipped** (real-Postgres test, opt-in).
+
+| Task | Commit | Databricks |
+|---|---|---|
+| 1 UC1 green constraint | b128cf8 | uc1_setup x2 OK; live `findings_band_ck` = amber/red/overpaid |
+| 2 UC1 data generator | 7742b56 | uc1_setup x1 OK, uc1_generate (small) x1 OK |
+| 3 UC5 templates/tables/setup | b7a614f | uc5_setup x1 OK; uc1_setup x1 re-run after a refactor OK |
+| 4 UC5 Lakebase migrations | 3649415 | none (local only, no connection made) |
+
+Databricks tables and row counts (uc1_generate --small, workspace.cme_uc1): silver_orders 60, silver_delivery_1p 15,612,
+silver_verification_3p 3,903, silver_as_run 2,497, silver_invoices 150, silver_payments 50, silver_makegoods 6, truth_planted_gaps 50.
+workspace.cme_uc5 (10 tables): 7 silver_* (empty), gold_price_recommendation and gold_allotment_recommendation (empty), gold_jurisdiction_rule (5 rows).
+Gold tables in cme_uc1 are still empty (no detector yet).
+
+### Decide in the morning
+1. `delivery_1p` has 4 placement rows per line-day (template says one row per day per line) to reach ~165K rows. Alternative: 1 row/line-day (~39K rows) or more lines. Full scale lands at 155K (-6%).
+2. Commission convention: billed = units x rate x (1 - commission%), i.e. net_rate is the pre-commission rate. Confirm.
+3. `expected_gap_amt` is always positive money at stake; L4 and L6 are overbilling-type gaps and L12 is the whole unmatched line amount. Confirm this is what the detector scoring should compare against.
+4. Overpaid rows are excluded from the 3-5% planted total (they add about 0.1%).
+5. Linear lines use billing_basis `1p` (as-run count); there are no `grps`/`cpp` lines.
+6. Job writes to the Volume root `/Volumes/workspace/cme_uc1/raw/` (folders standard/, client_x/, truth/, pdf/) as asked; silver tables are overwritten on every run (INSERT OVERWRITE).
+7. I extended core: `core.messy` (`format_columns`, `value_maps_out`), `core.reader.to_spark_df`, and new `core/ddl.py` (uc1 setup now delegates to it). Say if you would rather keep core untouched.
+8. UC5 jurisdictions: VT stored as a 10% markup cap; TX and FL used as the two no-cap examples; every row says "verify before use"; all_in_required is null. Please check the states and values.
+9. UC5 types: seat_number/seat_from/seat_to are ints; x,y DECIMAL(18,4); expected_unsold_p50/p80 BIGINT; reason_codes a comma-separated string.
+10. Migrations: need psycopg installed (not allowed tonight) before `python -m uc5_venue_studio.db.migrate` can run; set CME_TEST_PG=1 to enable the real-Postgres test.
+11. Housekeeping: `.claude/` and `data/` are now in .gitignore (I first staged .claude/settings.local.json by mistake and removed it from the commit before moving on; it was never pushed).
 
 ## Task 1 - UC1 green constraint: DONE
 - Added sql/uc1/ddl/50_findings_band_no_green.sql (DROP CONSTRAINT IF EXISTS + ADD CHECK band IN amber/red/overpaid, plus column comment ALTER). No table drops.
