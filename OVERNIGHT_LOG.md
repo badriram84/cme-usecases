@@ -6,7 +6,7 @@ Done: Task A (UC1 fixes) and Task B (UC5 on Lakebase). `pytest -q`: **107 passed
 | Task | Commit | Databricks / Lakebase |
 |---|---|---|
 | A placement_id + gross_rate | 03c6182 | uc1_setup OK (2nd run), uc1_generate --small OK (2nd run); counts: orders 60, delivery_1p 15,612, verification_3p 3,903, as_run 2,497, invoices 150, payments 50, makegoods 6, truth 50 |
-| B Lakebase wiring | see `git log` (commit "Task B") | uc5_lakebase_check OK; Lakebase `uc5` schema: 10 tables + schema_migrations (4 versions), all empty |
+| B Lakebase wiring | e9df075 | uc5_lakebase_check OK; Lakebase `uc5` schema: 10 tables + schema_migrations (4 versions), all empty |
 
 How the token works: Postgres API `generate_database_credential` (SDK `w.postgres...`, CLI `databricks postgres generate-database-credential`), used as the Postgres password; works from the laptop (profile cme-free) and inside the job (job identity).
 
