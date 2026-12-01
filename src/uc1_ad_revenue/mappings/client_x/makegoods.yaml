@@ -1,0 +1,13 @@
+# client_x export -> makegoods template
+target_template: makegoods
+pattern: makegoods*
+columns:
+  MG Id: makegood_id
+  'Line #': order_line_id
+  Units Owed: units
+  Run Date: scheduled_date
+date_formats:
+  scheduled_date: '%d/%m/%Y'
+casts:
+  units: decimal
+drop_extra: true

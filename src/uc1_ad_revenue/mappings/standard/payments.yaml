@@ -1,0 +1,5 @@
+# standard files -> payments template
+target_template: payments
+pattern: payments*
+casts:
+  amount: decimal

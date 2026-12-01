@@ -42,3 +42,28 @@ resources:
               - ${var.catalog}
               - --schema
               - ${var.uc1_schema}
+
+    uc1_generate:
+      name: uc1_generate
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+              - faker
+              - reportlab
+      tasks:
+        - task_key: generate
+          environment_key: default
+          spark_python_task:
+            python_file: ../src/uc1_ad_revenue/jobs/generate.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${var.uc1_schema}
+              - --volume
+              - raw
+              - --small

@@ -1,0 +1,7 @@
+# standard files -> verification_3p template
+target_template: verification_3p
+pattern: verification_3p*
+casts:
+  measured_impressions: int
+  ivt_impressions: int
+  viewable_impressions: int

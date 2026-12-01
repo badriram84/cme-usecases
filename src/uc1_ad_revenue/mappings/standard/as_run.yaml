@@ -1,0 +1,5 @@
+# standard files -> as_run template
+target_template: as_run
+pattern: as_run*
+casts:
+  spot_rate: decimal

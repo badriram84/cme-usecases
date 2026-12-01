@@ -1,0 +1,17 @@
+# client_x export -> delivery_1p template
+target_template: delivery_1p
+pattern: delivery_1p*
+columns:
+  Day: date
+  AdServer Line: ad_server_line_id
+  Imps: impressions
+  Clicks: clicks
+strip_money:
+- impressions
+- clicks
+date_formats:
+  date: '%m/%d/%Y'
+casts:
+  impressions: int
+  clicks: int
+drop_extra: true

@@ -1,0 +1,59 @@
+# client_x export -> orders template
+target_template: orders
+pattern: orders*
+columns:
+  'Order #': order_id
+  'Line #': order_line_id
+  Advertiser Code: advertiser_id
+  Advertiser: advertiser_name
+  Agency Code: agency_id
+  Agency: agency_name
+  Channel: channel
+  Package: product
+  Guarantee: guarantee_type
+  Bill Basis: billing_basis
+  Qty Booked: booked_units
+  Unit: unit_type
+  Net Rate: net_rate
+  Rate Type: rate_type
+  Flight Start: start_date
+  Flight End: end_date
+  Agency Comm %: agency_commission_pct
+  Cancel Notice: cancellation_notice_days
+  Cancelled On: cancelled_date
+  AdServer ID: ad_server_line_id
+strip_money:
+- net_rate
+- booked_units
+- agency_commission_pct
+- cancellation_notice_days
+value_maps:
+  channel:
+    Linear TV: linear
+    Connected TV: ctv
+    Digital Video: digital_video
+  guarantee_type:
+    Guaranteed: guaranteed
+    Non-guaranteed: non_guaranteed
+  billing_basis:
+    First party: 1p
+    Third party: 3p
+    Fixed $: currency
+  unit_type:
+    Imps: impressions
+    Spots: spots
+    GRPs: grps
+  rate_type:
+    CPM: cpm
+    Per unit: unit
+    CPP: cpp
+date_formats:
+  start_date: '%d/%m/%Y'
+  end_date: '%d/%m/%Y'
+  cancelled_date: '%d/%m/%Y'
+casts:
+  net_rate: decimal
+  booked_units: decimal
+  agency_commission_pct: decimal
+  cancellation_notice_days: int
+drop_extra: true

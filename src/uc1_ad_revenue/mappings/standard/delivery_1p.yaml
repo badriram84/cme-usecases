@@ -1,0 +1,6 @@
+# standard files -> delivery_1p template
+target_template: delivery_1p
+pattern: delivery_1p*
+casts:
+  impressions: int
+  clicks: int

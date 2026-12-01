@@ -4,6 +4,8 @@ Recipe keys (all optional):
   rename: {std_col: messy_col}
   date_format_out: strftime format applied to date columns (auto-detected, or `date_columns`)
   money_as_string: [cols] or {columns: [...], format: "${:,.2f}"}
+  format_columns: {std_col: "format string"} - per-column formats, e.g. {units: "{:,.0f}", pct: "{:.2f}%"}
+  value_maps_out: {std_col: {std_value: messy_value}} - recode coded values (applied before rename)
   extra_columns: {name: constant}
   split_by: std column - one file per distinct value
   file_prefix, format (csv|json)
@@ -39,6 +41,10 @@ def _transform(df: pd.DataFrame, recipe: dict) -> pd.DataFrame:
         cols, mfmt = (ms, "${:,.2f}") if isinstance(ms, list) else (ms["columns"], ms.get("format", "${:,.2f}"))
         for c in cols:
             out[c] = out[c].map(lambda v: "" if pd.isna(v) else mfmt.format(v))
+    for c, f in (recipe.get("format_columns") or {}).items():
+        out[c] = out[c].map(lambda v, f=f: "" if pd.isna(v) else f.format(v))
+    for c, vmap in (recipe.get("value_maps_out") or {}).items():
+        out[c] = out[c].map(lambda v, vmap=vmap: vmap.get(v, v))
     out = out.rename(columns=recipe.get("rename") or {})
     for name, value in (recipe.get("extra_columns") or {}).items():
         out[name] = value

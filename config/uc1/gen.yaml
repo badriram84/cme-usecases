@@ -1,0 +1,33 @@
+# UC1 synthetic data generator. All names are invented; all numbers are synthetic.
+# `full` holds the targets for the full quarter; `--small` multiplies counts by small_scale.
+seed: 20270101
+small_scale: 0.1
+period: {start: "2027-01-01", end: "2027-03-31"}
+
+# Targets (row counts the generator should land within ~10% of). `fixed` keys are not scaled.
+full:
+  agencies: 3
+  advertisers: 40
+  orders: 150
+  order_lines: 600
+  delivery_rows: 165000
+  spots: 25000
+  invoice_lines: 1500
+  payments: 500
+  station_pdfs: 20
+fixed: [agencies, station_pdfs]
+
+channel_mix: {linear: 0.12, ctv: 0.45, digital_video: 0.43}
+# One order line spans 1-3 whole months: share of orders by number of months.
+months_mix: {3: 0.60, 2: 0.30, 1: 0.10}
+# Ad server reports each line-day in this many rows (placements); 3P is one row per line-day.
+delivery_splits: 4
+# Normal 1P vs 3P noise per line, percent (not a finding).
+noise_pct: {min: 1.0, max: 4.0}
+
+planted:
+  # Planted gaps (codes L1..L12 below) should total about this share of total billings.
+  target_pct: 4.0
+  # Share of the target budget given to each code (sums to 1).
+  weights: {L1: 0.20, L2: 0.12, L3: 0.12, L4: 0.06, L6: 0.08, L10: 0.10, L11: 0.16, L12: 0.16}
+  overpaid: {count: 6, pct_min: 3.0, pct_max: 8.0}

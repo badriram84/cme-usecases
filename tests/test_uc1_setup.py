@@ -150,7 +150,7 @@ def test_setup_job_runs_all_ddl_with_fake_spark():
     sp = Fake()
     assert setup.run(sp, "workspace", "cme_uc1") == ["silver_orders"]
     creates = [s for s in sp.sql_log if s.startswith("CREATE TABLE")]
-    assert len(creates) == 10 and len([s for s in sp.sql_log if "ADD CONSTRAINT" in s]) == 6
+    assert len(creates) == 11 and len([s for s in sp.sql_log if "ADD CONSTRAINT" in s]) == 6
     assert all("workspace.cme_uc1." in s for s in creates) and all("workspace.cme_uc1." in s for s in creates)
     assert not any("${" in s for s in sp.sql_log)
 
@@ -261,6 +261,7 @@ def test_green_constraint_file_and_no_drop_table():
     stmts = split_statements(render_sql(f.read_text(encoding="utf-8"), {"catalog": "c", "schema": "s"}))
     assert "DROP CONSTRAINT IF EXISTS findings_band_ck" in stmts[0]
     assert "band IN ('amber', 'red', 'overpaid')" in stmts[1] and "green" not in stmts[1]
-    assert sorted(DDL_DIR.glob("*.sql"))[-1] == f  # runs last, so it wins over 30/40
+    later = [p for p in sorted(DDL_DIR.glob("*.sql")) if p.name > f.name]  # nothing later may touch the band
+    assert not any("findings_band_ck" in p.read_text(encoding="utf-8") for p in later)
     for p in DDL_DIR.glob("*.sql"):
         assert "DROP TABLE" not in p.read_text(encoding="utf-8").upper(), p.name

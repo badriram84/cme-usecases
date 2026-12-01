@@ -149,16 +149,22 @@ def ingest(folder, mapping_path, template_path, pattern: str | None = None):
     return validate(apply_mapping(raw, mapping), template)
 
 
-def write_delta(spark, df: pd.DataFrame, table: str, mode: str = "overwrite", schema=None) -> int:
-    """Write a pandas frame to a Delta table. `schema` is a DDL string (see
-    templates.spark_ddl) - required when the frame is empty or a column is all-null."""
+def to_spark_df(spark, df: pd.DataFrame, schema=None):
+    """pandas frame -> Spark DataFrame. `schema` is a DDL string (see templates.spark_ddl) -
+    required when the frame is empty or a column is all-null."""
     pdf = df.astype(object).where(df.notna(), None)
     def py(v):  # Spark wants python datetimes, not pd.Timestamp
         return v.to_pydatetime() if isinstance(v, pd.Timestamp) else v
     rows = [tuple(py(v) for v in r) for r in pdf.itertuples(index=False, name=None)]
-    sdf = spark.createDataFrame(rows, schema=schema or list(pdf.columns))
+    return spark.createDataFrame(rows, schema=schema or list(pdf.columns))
+
+
+def write_delta(spark, df: pd.DataFrame, table: str, mode: str = "overwrite", schema=None) -> int:
+    """Write a pandas frame to a Delta table. `schema` is a DDL string (see
+    templates.spark_ddl) - required when the frame is empty or a column is all-null."""
+    sdf = to_spark_df(spark, df, schema)
     writer = sdf.write.format("delta").mode(mode)
     if mode == "overwrite":
         writer = writer.option("overwriteSchema", "true")
     writer.saveAsTable(table)
-    return len(rows)
+    return len(df)

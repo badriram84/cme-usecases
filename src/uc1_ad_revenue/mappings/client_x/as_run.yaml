@@ -1,0 +1,36 @@
+# client_x export -> as_run template
+target_template: as_run
+pattern: as_run*
+columns:
+  Aired At: air_datetime
+  Station: station
+  'Line #': order_line_id
+  Copy ID: ad_id
+  Booked Daypart: daypart_booked
+  Aired Daypart: daypart_aired
+  Result: status
+  Spot Rate: spot_rate
+strip_money:
+- spot_rate
+value_maps:
+  status:
+    AIRED: aired
+    PRE-EMPTED: preempted
+    MAKEGOOD: makegood
+  daypart_booked:
+    Early AM: early_morning
+    Daytime: daytime
+    Early Fringe: early_fringe
+    Prime: prime
+    Late Fringe: late_fringe
+  daypart_aired:
+    Early AM: early_morning
+    Daytime: daytime
+    Early Fringe: early_fringe
+    Prime: prime
+    Late Fringe: late_fringe
+date_formats:
+  air_datetime: '%d/%m/%Y %H:%M:%S'
+casts:
+  spot_rate: decimal
+drop_extra: true

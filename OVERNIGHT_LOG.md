@@ -9,3 +9,22 @@
 - Setup job now prints delta.constraints.* of gold_gap_findings. Tests: 64 passed.
 - uc1_setup run 2x (both SUCCESS). Live: findings_band_ck = band IN ('amber', 'red', 'overpaid').
 - Note: 30/40 re-add wider versions on each setup run, then 50 narrows again (file order); end state is correct.
+
+## Task 2 - UC1 synthetic data generator: DONE
+- Code: src/uc1_ad_revenue/gen/ (model.py, writer.py, pdfs.py, __main__.py), config/uc1/gen.yaml (seed 20270101, `--small` = 10%),
+  mappings in src/uc1_ad_revenue/mappings/{standard,client_x}/<table>.yaml, client_x recipe in gen/recipes/client_x.yaml (copied to <root>/client_x/),
+  job src/uc1_ad_revenue/jobs/generate.py + `uc1_generate` in resources/uc1_jobs.yml (deps pyyaml, faker, reportlab).
+- Silver load is SQL (sql/uc1/load/10_load_silver.sql, INSERT OVERWRITE with CAST to the silver DECIMAL types; frames are staged as temp views).
+  New DDL sql/uc1/ddl/60_truth.sql creates truth_planted_gaps (DECIMAL(18,2)). uc1_setup test updated (11 CREATEs).
+- core changes: core.messy gained `format_columns` and `value_maps_out` (needed for realistic messy exports); core.reader gained `to_spark_df` (write_delta now uses it).
+- Full-scale local result: 600 lines, delivery_1p 155,208 (target 165K, -6%), 3P 38,802 (1 row/line-day), as_run 25,047, invoices 1,490, payments 500, makegoods 80,
+  billed $36.8M, planted gaps 3.96% of billings (+0.06% overpaid); truth has all 8 codes + overpaid.
+- Tests: 75 passed (11 new for the generator).
+- Databricks: uc1_setup 1 run SUCCESS (created truth_planted_gaps); uc1_generate (small) 1 run SUCCESS. Row counts:
+  silver_orders 60, silver_delivery_1p 15,612, silver_verification_3p 3,903, silver_as_run 2,497, silver_invoices 150,
+  silver_payments 50, silver_makegoods 6, truth_planted_gaps 50.
+- Design choices to review: (a) 1P delivery has 4 placement rows per line-day (template says one per day) to reach ~165K rows; 3P is 1 row per line-day.
+  (b) billed = units x rate x (1 - commission%); net_rate is treated as the rate before commission. (c) Linear lines use billing_basis 1p (as-run count).
+  (d) expected_gap_amt is always positive money at stake (L4 and L6 are overbilling-type gaps, L12 is the unmatched line's amount).
+  (e) Cancellation fees inside notice are billed as an extra invoice line for non-planted lines; planted L10 lines omit it.
+  (f) Overpaid rows are excluded from the 3-5% planted total. (g) Job writes into the Volume root /Volumes/workspace/cme_uc1/raw/ (standard/, client_x/, truth/, pdf/).

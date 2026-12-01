@@ -1,0 +1,20 @@
+# client_x export -> verification_3p template
+target_template: verification_3p
+pattern: verification_3p*
+columns:
+  Measured On: date
+  Tag Line: ad_server_line_id
+  Measured Imps: measured_impressions
+  IVT Imps: ivt_impressions
+  Viewable Imps: viewable_impressions
+strip_money:
+- measured_impressions
+- ivt_impressions
+- viewable_impressions
+date_formats:
+  date: '%d-%b-%Y'
+casts:
+  measured_impressions: int
+  ivt_impressions: int
+  viewable_impressions: int
+drop_extra: true

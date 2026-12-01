@@ -1,0 +1,8 @@
+# standard files -> invoices template
+target_template: invoices
+pattern: invoices*
+casts:
+  billed_units: decimal
+  billed_amount: decimal
+  rate_used: decimal
+  commission_pct_used: decimal

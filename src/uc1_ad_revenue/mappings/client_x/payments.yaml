@@ -1,0 +1,16 @@
+# client_x export -> payments template
+target_template: payments
+pattern: payments*
+columns:
+  Payment Ref: payment_id
+  Received: payment_date
+  Payer: payer_id
+  Amount Received: amount
+  Remit Invoice: remittance_invoice_id
+strip_money:
+- amount
+date_formats:
+  payment_date: '%d.%m.%Y'
+casts:
+  amount: decimal
+drop_extra: true

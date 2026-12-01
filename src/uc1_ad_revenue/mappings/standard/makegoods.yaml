@@ -1,0 +1,5 @@
+# standard files -> makegoods template
+target_template: makegoods
+pattern: makegoods*
+casts:
+  units: decimal

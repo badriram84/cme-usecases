@@ -1,0 +1,62 @@
+"""uc1_generate: write synthetic UC1 files to a Volume, ingest the standard set into silver, load the truth table.
+
+Money columns are written to the silver tables by SQL (sql/uc1/load/10_load_silver.sql), which casts them
+to DECIMAL; the frames are only staged as temp views. Run uc1_setup first (tables must exist).
+"""
+import argparse
+import sys
+from pathlib import Path
+
+_here = Path(globals().get("__file__", sys.argv[0])).resolve()
+SRC = _here.parents[2]
+sys.path.insert(0, str(SRC))
+
+from core import reader, templates  # noqa: E402
+from core.sqlrun import load_statements  # noqa: E402
+from uc1_ad_revenue.gen.model import TABLES, build_dataset, load_gen_config  # noqa: E402
+from uc1_ad_revenue.gen.writer import TEMPLATES, ingest_set, write_all  # noqa: E402
+
+LOAD_SQL = SRC.parent / "sql" / "uc1" / "load" / "10_load_silver.sql"
+TRUTH_DDL = "`order_line_id` STRING, `invoice_period` STRING, `gap_code` STRING, `expected_gap_amt` DOUBLE, `description` STRING"
+
+
+def run(spark, catalog: str, schema: str, root: str, small: bool, config=None) -> dict:
+    ds = build_dataset(load_gen_config(config, small=small))
+    print("generated:", ds.stats)
+    write_all(ds, root)
+    print(f"files written under {root}")
+    results = ingest_set(root, "standard")
+    for name, (clean, rejects) in results.items():
+        if len(rejects):
+            print(rejects["reject_reason"].head(3).tolist())
+            raise SystemExit(f"{name}: {len(rejects)} rejected rows")
+        ddl = templates.spark_ddl(templates.load_template(TEMPLATES / f"{name}.yaml"))
+        reader.to_spark_df(spark, clean, ddl).createOrReplaceTempView(f"stg_{name}")
+    reader.to_spark_df(spark, ds.truth.to_frame().astype({"invoice_period": str}), TRUTH_DDL) \
+        .createOrReplaceTempView("stg_truth")
+    values = {"catalog": catalog, "schema": schema, "source_dir": f"{root.rstrip('/')}/standard"}
+    for stmt in load_statements(LOAD_SQL, values):
+        spark.sql(stmt)
+    counts = {}
+    for t in [f"silver_{n}" for n in TABLES] + ["truth_planted_gaps"]:
+        counts[t] = spark.sql(f"SELECT COUNT(*) AS n FROM {catalog}.{schema}.{t}").collect()[0]["n"]
+        print(f"{catalog}.{schema}.{t}: {counts[t]} rows")
+    return counts
+
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--catalog", required=True)
+    p.add_argument("--schema", required=True)
+    p.add_argument("--volume", required=True)
+    p.add_argument("--small", action="store_true", help="10%% scale")
+    p.add_argument("--root", default=None, help="output root (default: the Volume root)")
+    a = p.parse_args()
+    from pyspark.sql import SparkSession
+    spark = SparkSession.builder.getOrCreate()
+    root = a.root or f"/Volumes/{a.catalog}/{a.schema}/{a.volume}/"
+    run(spark, a.catalog, a.schema, root, a.small)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,178 @@
+# Messy 'client_x' export recipe for core.messy: one recipe per intake table (tables: <name>).
+# Matching mappings are in src/uc1_ad_revenue/mappings/client_x/.
+tables:
+  orders:
+    file_prefix: orders
+    format: csv
+    date_format_out: '%d/%m/%Y'
+    rename:
+      order_id: 'Order #'
+      order_line_id: 'Line #'
+      advertiser_id: Advertiser Code
+      advertiser_name: Advertiser
+      agency_id: Agency Code
+      agency_name: Agency
+      channel: Channel
+      product: Package
+      guarantee_type: Guarantee
+      billing_basis: Bill Basis
+      booked_units: Qty Booked
+      unit_type: Unit
+      net_rate: Net Rate
+      rate_type: Rate Type
+      start_date: Flight Start
+      end_date: Flight End
+      agency_commission_pct: Agency Comm %
+      cancellation_notice_days: Cancel Notice
+      cancelled_date: Cancelled On
+      ad_server_line_id: AdServer ID
+    split_by: channel
+    format_columns:
+      net_rate: ${:,.2f}
+      booked_units: '{:,.0f}'
+      agency_commission_pct: '{:.2f}%'
+      cancellation_notice_days: '{:.0f} days'
+    value_maps_out:
+      channel:
+        linear: Linear TV
+        ctv: Connected TV
+        digital_video: Digital Video
+      guarantee_type:
+        guaranteed: Guaranteed
+        non_guaranteed: Non-guaranteed
+      billing_basis:
+        1p: First party
+        3p: Third party
+        currency: Fixed $
+      unit_type:
+        impressions: Imps
+        spots: Spots
+        grps: GRPs
+      rate_type:
+        cpm: CPM
+        unit: Per unit
+        cpp: CPP
+    extra_columns:
+      Notes: exported by legacy tool
+  delivery_1p:
+    file_prefix: delivery_1p
+    format: csv
+    date_format_out: '%m/%d/%Y'
+    rename:
+      date: Day
+      ad_server_line_id: AdServer Line
+      impressions: Imps
+      clicks: Clicks
+    format_columns:
+      impressions: '{:,.0f}'
+      clicks: '{:,.0f}'
+    extra_columns:
+      Notes: exported by legacy tool
+  verification_3p:
+    file_prefix: verification_3p
+    format: csv
+    date_format_out: '%d-%b-%Y'
+    rename:
+      date: Measured On
+      ad_server_line_id: Tag Line
+      measured_impressions: Measured Imps
+      ivt_impressions: IVT Imps
+      viewable_impressions: Viewable Imps
+    format_columns:
+      measured_impressions: '{:,.0f}'
+      ivt_impressions: '{:,.0f}'
+      viewable_impressions: '{:,.0f}'
+    extra_columns:
+      Notes: exported by legacy tool
+  as_run:
+    file_prefix: as_run
+    format: csv
+    date_format_out: '%d/%m/%Y %H:%M:%S'
+    rename:
+      air_datetime: Aired At
+      station: Station
+      order_line_id: 'Line #'
+      ad_id: Copy ID
+      daypart_booked: Booked Daypart
+      daypart_aired: Aired Daypart
+      status: Result
+      spot_rate: Spot Rate
+    split_by: station
+    format_columns:
+      spot_rate: ${:,.2f}
+    value_maps_out:
+      status:
+        aired: AIRED
+        preempted: PRE-EMPTED
+        makegood: MAKEGOOD
+      daypart_booked:
+        early_morning: Early AM
+        daytime: Daytime
+        early_fringe: Early Fringe
+        prime: Prime
+        late_fringe: Late Fringe
+      daypart_aired:
+        early_morning: Early AM
+        daytime: Daytime
+        early_fringe: Early Fringe
+        prime: Prime
+        late_fringe: Late Fringe
+    extra_columns:
+      Notes: exported by legacy tool
+  invoices:
+    file_prefix: invoices
+    format: csv
+    date_format_out: '%Y%m%d'
+    rename:
+      invoice_id: Invoice No
+      invoice_line_id: Line No
+      order_line_id: Order Ref
+      agency_id: Agency Code
+      period_start: Period From
+      period_end: Period To
+      billed_units: Units
+      billed_amount: Amount
+      billing_basis_used: Basis
+      rate_used: Rate
+      commission_pct_used: Comm %
+      credit_memo_flag: Credit Memo
+    format_columns:
+      billed_units: '{:,.0f}'
+      billed_amount: ${:,.2f}
+      rate_used: '{:.6f}'
+      commission_pct_used: '{:.2f}%'
+    value_maps_out:
+      billing_basis_used:
+        1p: 1P
+        3p: 3P
+        currency: FIXED
+      credit_memo_flag:
+        false: N
+        true: Y
+    extra_columns:
+      Notes: exported by legacy tool
+  payments:
+    file_prefix: payments
+    format: csv
+    date_format_out: '%d.%m.%Y'
+    rename:
+      payment_id: Payment Ref
+      payment_date: Received
+      payer_id: Payer
+      amount: Amount Received
+      remittance_invoice_id: Remit Invoice
+    format_columns:
+      amount: ${:,.2f}
+    extra_columns:
+      Notes: exported by legacy tool
+  makegoods:
+    file_prefix: makegoods
+    format: json
+    date_format_out: '%d/%m/%Y'
+    rename:
+      makegood_id: MG Id
+      order_line_id: 'Line #'
+      units: Units Owed
+      scheduled_date: Run Date
+    extra_columns:
+      Notes: exported by legacy tool

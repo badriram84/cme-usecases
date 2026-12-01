@@ -1,0 +1,38 @@
+# client_x export -> invoices template
+target_template: invoices
+pattern: invoices*
+columns:
+  Invoice No: invoice_id
+  Line No: invoice_line_id
+  Order Ref: order_line_id
+  Agency Code: agency_id
+  Period From: period_start
+  Period To: period_end
+  Units: billed_units
+  Amount: billed_amount
+  Basis: billing_basis_used
+  Rate: rate_used
+  Comm %: commission_pct_used
+  Credit Memo: credit_memo_flag
+strip_money:
+- billed_units
+- billed_amount
+- rate_used
+- commission_pct_used
+value_maps:
+  billing_basis_used:
+    1P: 1p
+    3P: 3p
+    FIXED: currency
+  credit_memo_flag:
+    Y: 'true'
+    N: 'false'
+date_formats:
+  period_start: '%Y%m%d'
+  period_end: '%Y%m%d'
+casts:
+  billed_units: decimal
+  billed_amount: decimal
+  rate_used: decimal
+  commission_pct_used: decimal
+drop_extra: true
