@@ -1,0 +1,16 @@
+workspace:
+  host: https://dbc-e3dc4a5e-15bf.cloud.databricks.com
+  profile: cme-free
+  warehouse_id: 8cae1375ed5b12a8
+catalog: workspace
+uc1:
+  schema: cme_uc1
+  volume: raw
+  volume_path: /Volumes/workspace/cme_uc1/raw
+uc5:
+  schema: cme_uc5
+  volume: raw
+  volume_path: /Volumes/workspace/cme_uc5/raw
+llm:
+  small: system.ai.gpt-oss-20b
+  mid: system.ai.gpt-oss-120b

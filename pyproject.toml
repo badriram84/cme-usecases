@@ -1,0 +1,13 @@
+[project]
+name = "cme-usecases"
+version = "0.1.0"
+description = "CME use cases on Databricks (UC1 ad revenue ledger, UC5 venue studio)"
+requires-python = ">=3.10"
+dependencies = ["pyyaml", "faker"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

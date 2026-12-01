@@ -1,0 +1,32 @@
+bundle:
+  name: cme_usecases
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: Unity Catalog catalog
+    default: workspace
+  uc1_schema:
+    description: Schema for UC1 (ad revenue ledger)
+    default: cme_uc1
+  uc5_schema:
+    description: Schema for UC5 (venue studio)
+    default: cme_uc5
+  warehouse_id:
+    description: SQL warehouse ID
+    default: 8cae1375ed5b12a8
+  llm_small:
+    description: Small LLM serving endpoint
+    default: system.ai.gpt-oss-20b
+  llm_mid:
+    description: Mid-size LLM serving endpoint
+    default: system.ai.gpt-oss-120b
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: https://dbc-e3dc4a5e-15bf.cloud.databricks.com
