@@ -1,0 +1,10 @@
+name: as_run
+columns:
+  - {name: air_datetime, type: timestamp, required: true, description: When the spot aired, example: "2026-01-05T20:14:00"}
+  - {name: station, type: string, required: true, description: Station or network that aired it, example: KFAKE}
+  - {name: order_line_id, type: string, required: true, description: Order line the spot belongs to, example: ORD-1001-01}
+  - {name: ad_id, type: string, description: Creative or copy id, example: AD-889}
+  - {name: daypart_booked, type: string, description: Daypart the order bought, example: prime}
+  - {name: daypart_aired, type: string, description: Daypart it actually aired in, example: late_fringe}
+  - {name: status, type: string, required: true, allowed: [aired, preempted, makegood], description: Airing outcome, example: aired}
+  - {name: spot_rate, type: decimal, description: Rate charged for this spot, example: 1200.00}

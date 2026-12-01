@@ -19,6 +19,7 @@ class Column:
     required: bool = False
     description: str = ""
     example: object = None
+    allowed: list | None = None   # optional allowed values (string columns)
 
 
 @dataclass
@@ -116,6 +117,11 @@ def validate(df: pd.DataFrame, template: Template) -> tuple[pd.DataFrame, pd.Dat
             reasons.append(pd.Series(f"{col.name}: required value missing", index=df.index)
                            .where(null_mask(s), ""))
         raw = s.astype(str)
+        if col.allowed:
+            vals = parsed[col.name]
+            outside = ~null_mask(s) & ~bad & ~vals.isin(col.allowed)
+            reasons.append(("" + col.name + ": '" + raw + "' not in " + "|".join(map(str, col.allowed)))
+                           .where(outside, ""))
         reasons.append(("" + col.name + ": invalid " + col.type + " '" + raw + "'").where(bad, ""))
     out = pd.DataFrame(parsed, index=df.index)
     if reasons:

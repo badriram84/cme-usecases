@@ -1,0 +1,213 @@
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+from core.rules_config import load_rules
+from core.sqlrun import load_statements, render_sql, split_statements
+from core.templates import load_template, validate
+
+ROOT = Path(__file__).resolve().parents[1]
+TPL_DIR = ROOT / "src" / "uc1_ad_revenue" / "templates"
+DDL_DIR = ROOT / "sql" / "uc1" / "ddl"
+BANDS = ROOT / "config" / "uc1" / "tolerance_bands.yaml"
+
+EXPECTED = {
+    "orders": ["order_id", "order_line_id", "advertiser_id", "advertiser_name", "agency_id",
+               "agency_name", "channel", "product", "guarantee_type", "billing_basis",
+               "booked_units", "unit_type", "net_rate", "rate_type", "start_date", "end_date",
+               "agency_commission_pct", "cancellation_notice_days", "cancelled_date",
+               "ad_server_line_id"],
+    "delivery_1p": ["date", "ad_server_line_id", "impressions", "clicks"],
+    "verification_3p": ["date", "ad_server_line_id", "measured_impressions", "ivt_impressions",
+                        "viewable_impressions"],
+    "as_run": ["air_datetime", "station", "order_line_id", "ad_id", "daypart_booked",
+               "daypart_aired", "status", "spot_rate"],
+    "invoices": ["invoice_id", "invoice_line_id", "order_line_id", "agency_id", "period_start",
+                 "period_end", "billed_units", "billed_amount", "billing_basis_used", "rate_used",
+                 "commission_pct_used", "credit_memo_flag"],
+    "payments": ["payment_id", "payment_date", "payer_id", "amount", "remittance_invoice_id"],
+    "makegoods": ["makegood_id", "order_line_id", "units", "scheduled_date"],
+}
+COMPAT = {"string": ("STRING",), "int": ("BIGINT", "INT"), "decimal": ("DECIMAL",),
+          "date": ("DATE",), "timestamp": ("TIMESTAMP",), "bool": ("BOOLEAN",)}
+MONEY_COLS = {"net_rate", "spot_rate", "rate_used", "billed_amount", "amount"}
+
+
+def parse_ddl(text: str) -> dict[str, dict[str, str]]:
+    """{table: {column: type}} from CREATE TABLE statements (handles DECIMAL(p,s))."""
+    tables = {}
+    for stmt in split_statements(render_sql(text, {"catalog": "c", "schema": "s"})):
+        m = re.match(r"CREATE TABLE IF NOT EXISTS c\.s\.(\w+) \(", stmt)
+        assert m, stmt[:80]
+        start, depth, i = m.end(), 1, m.end()
+        while depth:
+            depth += {"(": 1, ")": -1}.get(stmt[i], 0)
+            i += 1
+        body = stmt[start:i - 1]
+        parts, buf, depth, quote = [], "", 0, False
+        for ch in body:
+            if ch == "'":
+                quote = not quote
+            if not quote:
+                depth += {"(": 1, ")": -1}.get(ch, 0)
+                if ch == "," and depth == 0:
+                    parts.append(buf.strip())
+                    buf = ""
+                    continue
+            buf += ch
+        parts.append(buf.strip())
+        cols = {}
+        for p in parts:
+            if p.upper().startswith("CONSTRAINT"):
+                continue
+            name, rest = p.split(None, 1)
+            cols[name] = re.match(r"(\w+(?:\(\d+,\d+\))?)", rest).group(1).upper()
+        tables[m.group(1)] = cols
+    return tables
+
+
+@pytest.fixture(scope="module")
+def silver():
+    return parse_ddl((DDL_DIR / "10_silver.sql").read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def gold():
+    return parse_ddl((DDL_DIR / "20_gold.sql").read_text(encoding="utf-8"))
+
+
+def test_all_templates_present_and_columns_match_spec():
+    found = {p.stem for p in TPL_DIR.glob("*.yaml")}
+    assert found == set(EXPECTED)
+    for name, cols in EXPECTED.items():
+        t = load_template(TPL_DIR / f"{name}.yaml")
+        assert t.name == name and t.names == cols
+        assert all(c.description for c in t.columns)
+
+
+@pytest.mark.parametrize("name", sorted(EXPECTED))
+def test_template_has_matching_silver_columns(name, silver):
+    t = load_template(TPL_DIR / f"{name}.yaml")
+    table = silver[f"silver_{name}"]
+    for c in t.columns:
+        assert c.name in table, f"{name}.{c.name} missing from silver_{name}"
+        assert table[c.name].startswith(COMPAT[c.type]), (name, c.name, c.type, table[c.name])
+        if c.name in MONEY_COLS:
+            assert table[c.name] == "DECIMAL(18,2)"
+
+
+def test_no_floating_point_in_silver_or_gold(silver, gold):
+    for tables in (silver, gold):
+        for t, cols in tables.items():
+            for c, ty in cols.items():
+                if c in ("confidence", "priority_score"):
+                    continue
+                assert ty not in ("DOUBLE", "FLOAT"), (t, c)
+
+
+def test_gold_tables(gold):
+    led = gold["gold_revenue_ledger"]
+    assert list(led) == ["order_line_id", "invoice_period", "booked_amt", "served_amt",
+                         "verified_amt", "billable_amt", "billed_amt", "paid_amt", "gap_amt",
+                         "gap_code", "gap_reason", "confidence", "status", "priority_score",
+                         "updated_at"]
+    assert led["invoice_period"] == "DATE" and led["gap_amt"] == "DECIMAL(18,2)"
+    assert list(gold["gold_gap_findings"]) == ["finding_id", "order_line_id", "invoice_period",
+                                                "gap_code", "gap_amt", "evidence", "band",
+                                                "confidence", "created_at"]
+    assert list(gold["silver_mapping_queue"]) == ["source", "source_key", "reason", "created_at"]
+
+
+def test_sqlrun():
+    assert render_sql("a ${x}.${y}", {"x": "1", "y": "2"}) == "a 1.2"
+    with pytest.raises(KeyError):
+        render_sql("${nope}", {})
+    sql = "-- c;\nCREATE TABLE t (a STRING COMMENT 'x;y');\n\nSELECT 1;\n"
+    assert split_statements(sql) == ["CREATE TABLE t (a STRING COMMENT 'x;y')", "SELECT 1"]
+
+
+def test_setup_job_runs_all_ddl_with_fake_spark():
+    sys.path.insert(0, str(ROOT / "src"))
+    from uc1_ad_revenue.jobs import setup
+
+    class Fake:
+        def __init__(self):
+            self.sql_log = []
+
+        def sql(self, s):
+            self.sql_log.append(s)
+            return self
+
+        def collect(self):
+            return [{"tableName": "silver_orders"}]
+
+    sp = Fake()
+    assert setup.run(sp, "workspace", "cme_uc1") == ["silver_orders"]
+    creates = [s for s in sp.sql_log if s.startswith("CREATE TABLE")]
+    assert len(creates) == 10 and all("workspace.cme_uc1." in s for s in creates)
+    assert not any("${" in s for s in sp.sql_log)
+
+
+def test_enum_validation_on_orders():
+    import pandas as pd
+    t = load_template(TPL_DIR / "orders.yaml")
+    row = {"order_id": "O1", "order_line_id": "O1-1", "advertiser_id": "A", "channel": "radio",
+           "guarantee_type": "guaranteed", "billing_basis": "3p", "booked_units": "10",
+           "unit_type": "impressions", "net_rate": "5", "rate_type": "cpm",
+           "start_date": "2026-01-01", "end_date": "2026-02-01"}
+    clean, rej = validate(pd.DataFrame([row, {**row, "channel": "ctv"}]), t)
+    assert len(clean) == 1 and "not in linear|ctv|digital_video" in rej.loc[0, "reject_reason"]
+
+
+def test_tolerance_bands_load_and_complete():
+    r = load_rules(BANDS)
+    assert set(r.tiered) == {"p1_vs_p3", "delivery_vs_booked", "billed_vs_billable", "paid_vs_billed"}
+    for name, b in r.tiered.items():
+        assert b.is_complete, name
+    assert [t.factor for t in r.recoverability] == [1.0, 0.7, 0.4, 0.1]
+    assert r.recoverability[-1].below_days is None
+
+
+def test_band_classification():
+    b = load_rules(BANDS).tiered
+    p = b["p1_vs_p3"]
+    assert [p.classify(x) for x in (0, 5, 5.1, 10, 10.1)] == ["green", "green", "amber", "amber", "red"]
+    d = b["delivery_vs_booked"]
+    assert [d.classify(x) for x in (100, 120, 99.95, 95, 94.9)] == ["green", "green", "amber", "amber", "red"]
+    v = b["billed_vs_billable"]
+    assert v.classify(0.4) == "green" and v.classify(3.0, abs_value=0.8) == "green"
+    assert v.classify(1.0, abs_value=5) == "amber" and v.classify(2.5, abs_value=50) == "red"
+    pb = b["paid_vs_billed"]
+    assert pb.classify(0) == "green" and pb.classify(0.8) == "amber" and pb.classify(1.5) == "red"
+    assert pb.classify(0.5, days=60) == "red" and pb.classify(0.5, days=59) == "amber"
+    assert pb.classify(-2) == "red"
+
+
+def test_recoverability_factor():
+    r = load_rules(BANDS)
+    assert [r.recoverability_factor(a) for a in (0, 29, 30, 59, 60, 89, 90, 400)] == \
+        [1.0, 1.0, 0.7, 0.7, 0.4, 0.4, 0.1, 0.1]
+
+
+def test_default_reasoning_effort():
+    from types import SimpleNamespace
+    from core import llm
+
+    seen = []
+
+    def create(**kw):
+        seen.append(kw)
+        msg = SimpleNamespace(content="OK")
+        return SimpleNamespace(choices=[SimpleNamespace(message=msg)],
+                               usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1))
+
+    c = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    llm.call_endpoint("databricks-gpt-oss-120b", [], max_tokens=300, client=c)
+    llm.call_endpoint("databricks-gpt-oss-120b", [], max_tokens=300, client=c, reasoning_effort="high")
+    llm.call_endpoint("databricks-gpt-oss-120b", [], max_tokens=800, client=c)
+    llm.call_endpoint("databricks-llama-4-maverick", [], max_tokens=100, client=c)
+    assert seen[0]["extra_body"] == {"reasoning_effort": "low"}
+    assert seen[1]["extra_body"] == {"reasoning_effort": "high"}
+    assert "extra_body" not in seen[2] and "extra_body" not in seen[3]

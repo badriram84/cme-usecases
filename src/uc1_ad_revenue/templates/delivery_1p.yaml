@@ -1,0 +1,6 @@
+name: delivery_1p
+columns:
+  - {name: date, type: date, required: true, description: Delivery day, example: "2026-01-05"}
+  - {name: ad_server_line_id, type: string, required: true, description: Ad server line id, example: AS-55021}
+  - {name: impressions, type: int, required: true, description: Impressions the ad server counted, example: 41250}
+  - {name: clicks, type: int, description: Clicks counted, example: 310}

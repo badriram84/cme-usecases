@@ -1,0 +1,39 @@
+# UC1 tolerance bands. Tiers are evaluated green -> amber -> red; bounds are inclusive,
+# so a value on a boundary takes the earlier (milder) tier. Anything matching neither
+# green nor amber is red. Loaded with core.rules_config.load_rules.
+bands:
+  p1_vs_p3:
+    metric: "abs(first_party - third_party) / first_party * 100   (percent)"
+    description: First-party (ad server) vs third-party (verification) measured impressions.
+    green: {max: 5}
+    amber: {min: 5, max: 10}
+    red: {min: 10}
+
+  delivery_vs_booked:
+    metric: "delivered_units / booked_units * 100   (percent, guaranteed lines only)"
+    description: Delivery against the booked guarantee. Amber upper bound is 100 because green is checked first.
+    green: {min: 100}
+    amber: {min: 95, max: 100}
+    red: {max: 95}
+
+  billed_vs_billable:
+    metric: "abs(billed - billable) / billable * 100   (percent; abs_max compares the dollar difference)"
+    description: Invoice amount vs what the contract and delivery say was billable.
+    green: {max: 0.5, abs_max: 1.00}
+    amber: {min: 0.5, max: 2}
+    red: {min: 2}
+
+  paid_vs_billed:
+    metric: "(billed - paid) / billed * 100   (percent shortfall; negative = overpaid)"
+    description: Cash received vs invoiced. Overpayment is neither green nor amber, so it lands red for review.
+    green: {min: 0, max: 0}
+    amber: {min: 0, max: 1}
+    red: {min: 1}
+    red_if_days_at_least: 60   # 60+ days unapplied is always red
+
+# Share of a gap still realistically recoverable, by age in days (first tier with age < below_days).
+recoverability:
+  - {below_days: 30, factor: 1.0}
+  - {below_days: 60, factor: 0.7}
+  - {below_days: 90, factor: 0.4}
+  - {factor: 0.1}

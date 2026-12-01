@@ -1,0 +1,7 @@
+name: verification_3p
+columns:
+  - {name: date, type: date, required: true, description: Measurement day, example: "2026-01-05"}
+  - {name: ad_server_line_id, type: string, required: true, description: Ad server line id the vendor tagged, example: AS-55021}
+  - {name: measured_impressions, type: int, required: true, description: Impressions the vendor measured, example: 39800}
+  - {name: ivt_impressions, type: int, description: Impressions flagged as invalid traffic, example: 900}
+  - {name: viewable_impressions, type: int, description: Impressions measured as viewable, example: 31000}

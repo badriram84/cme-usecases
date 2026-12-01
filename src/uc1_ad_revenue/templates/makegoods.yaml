@@ -1,0 +1,6 @@
+name: makegoods
+columns:
+  - {name: makegood_id, type: string, required: true, description: Makegood identifier, example: MG-501}
+  - {name: order_line_id, type: string, required: true, description: Order line being made good, example: ORD-1001-01}
+  - {name: units, type: decimal, required: true, description: Units owed as makegood, example: 20}
+  - {name: scheduled_date, type: date, description: Date the makegood is scheduled to run, example: "2026-02-03"}

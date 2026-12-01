@@ -25,6 +25,9 @@ resources:
     core_llm_smoke:
       name: core_llm_smoke
       max_concurrent_runs: 1
+      parameters:
+        - name: endpoint
+          default: ${var.llm_small}
       environments:
         - environment_key: default
           spec:
@@ -45,4 +48,4 @@ resources:
               - --schema
               - ${var.uc1_schema}
               - --endpoint
-              - ${var.llm_small}
+              - "{{job.parameters.endpoint}}"

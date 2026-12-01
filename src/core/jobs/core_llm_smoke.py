@@ -20,8 +20,7 @@ def main() -> None:
 
     try:
         res = llm.call_endpoint(a.endpoint, [{"role": "user", "content": "Reply with the word OK"}],
-                                max_tokens=20, temperature=0,
-                                extra_body={"reasoning_effort": "low"})  # gpt-oss reasons first; keep it short
+                                max_tokens=20, temperature=0)
     except Exception as e:  # print exact error, then show what is available
         print(f"ENDPOINT CALL FAILED for '{a.endpoint}': {type(e).__name__}: {e}")
         try:

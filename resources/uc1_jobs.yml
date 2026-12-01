@@ -22,3 +22,23 @@ resources:
               - ${var.uc1_schema}
               - --volume
               - raw
+
+    uc1_setup:
+      name: uc1_setup
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+      tasks:
+        - task_key: setup
+          environment_key: default
+          spark_python_task:
+            python_file: ../src/uc1_ad_revenue/jobs/setup.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${var.uc1_schema}

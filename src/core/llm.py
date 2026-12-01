@@ -73,9 +73,21 @@ def _content_text(content) -> str:
     return "".join(parts)
 
 
+def default_reasoning_effort(endpoint: str, max_tokens: int) -> str | None:
+    """gpt-oss reasons before answering; on small budgets that eats every token."""
+    return "low" if "gpt-oss" in endpoint and max_tokens <= 500 else None
+
+
 def call_endpoint(endpoint: str, messages: list[dict], max_tokens: int = 300,
-                  temperature: float = 0, client=None, extra_body: dict | None = None) -> LLMResult:
-    """One chat completion against a Databricks serving endpoint."""
+                  temperature: float = 0, client=None, extra_body: dict | None = None,
+                  reasoning_effort: str | None = None) -> LLMResult:
+    """One chat completion against a Databricks serving endpoint.
+
+    For gpt-oss endpoints with max_tokens <= 500, reasoning_effort defaults to "low".
+    Pass reasoning_effort="medium"/"high" (or put it in extra_body) to override."""
+    effort = reasoning_effort or default_reasoning_effort(endpoint, max_tokens)
+    if effort:
+        extra_body = {"reasoning_effort": effort, **(extra_body or {})}
     if client is None:
         from databricks.sdk import WorkspaceClient
         client = WorkspaceClient().serving_endpoints.get_open_ai_client()
