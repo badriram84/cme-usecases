@@ -40,3 +40,12 @@
 - Choices: seat_number / seat_from / seat_to / price_level / quantity are ints; x,y are DECIMAL(18,4); expected_unsold_p50/p80 are BIGINT seat counts;
   reason_codes is a comma-separated STRING. VT cap stored as markup cap 10% ("110 of original price"); two no-cap example states are TX and FL;
   all_in_required is null (unknown) in every example row.
+
+## Task 4 - UC5 Lakebase migrations (local only): DONE
+- src/uc5_venue_studio/db/migrations/001_venue_seats.sql (venue, configuration, section, seat), 002_event_manifest.sql (event, manifest, manifest_version),
+  003_manifest_seats_prices.sql (manifest_seat, price_level), 004_allotment_decision.sql. Money NUMERIC(18,2), scores NUMERIC(9,4), CHECKs for all enumerated values.
+- src/uc5_venue_studio/db/migrate.py: applies migrations in order using PG* env vars (psycopg or psycopg2, imported lazily; neither is installed here),
+  records versions + checksums in schema_migrations, one transaction per migration. `--list` needs no connection. Nothing connected to anything.
+- Tests: 97 passed, 1 skipped (the real-Postgres apply test only runs with CME_TEST_PG=1 and psycopg installed; other apply logic is tested with a fake connection).
+- No Databricks commands for this task.
+- Decisions: added surrogate keys (decision_id, manifest_id, section_id); manifest has one row per event; a decision that is approved/rejected must carry approver + decided_at.
