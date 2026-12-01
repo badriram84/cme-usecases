@@ -1,0 +1,17 @@
+file_prefix: messy
+format: csv
+split_by: region
+rename:
+  line_id: "Line ID"
+  event_date: "Date"
+  advertiser: "Advertiser Name"
+  region: "Region"
+  status: "Status"
+  impressions: "Imps"
+  revenue: "Revenue (USD)"
+date_format_out: "%d/%m/%Y"
+money_as_string:
+  columns: [revenue]
+  format: "${:,.2f}"
+extra_columns:
+  Notes: exported by legacy tool

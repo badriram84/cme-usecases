@@ -1,0 +1,9 @@
+name: core_smoke
+columns:
+  - {name: line_id, type: string, required: true, description: Unique line id, example: L0001}
+  - {name: event_date, type: date, required: true, description: Delivery date, example: "2026-01-05"}
+  - {name: advertiser, type: string, required: true, description: Invented advertiser, example: Zorblax Media}
+  - {name: region, type: string, required: false, description: Sales region, example: north}
+  - {name: status, type: string, required: false, description: Line status, example: delivered}
+  - {name: impressions, type: int, required: true, description: Delivered impressions, example: 12000}
+  - {name: revenue, type: decimal, required: true, description: Revenue in USD, example: 1234.50}

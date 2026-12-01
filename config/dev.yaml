@@ -12,5 +12,5 @@ uc5:
   volume: raw
   volume_path: /Volumes/workspace/cme_uc5/raw
 llm:
-  small: system.ai.gpt-oss-20b
-  mid: system.ai.gpt-oss-120b
+  small: databricks-gpt-oss-20b
+  mid: databricks-gpt-oss-120b

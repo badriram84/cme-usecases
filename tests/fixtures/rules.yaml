@@ -1,0 +1,6 @@
+tolerance_bands:
+  - {code: RATE_MISMATCH, abs: 0.01, pct: 0.5, severity: high}
+  - {code: SHORT_DELIVERY, pct: 2}
+guardrails:
+  - {name: max_price_change_pct, max: 15, action: block, note: cap}
+  - {name: floor_price, min: 1.0}

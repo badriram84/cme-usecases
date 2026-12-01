@@ -1,0 +1,18 @@
+target_template: core_smoke
+columns:
+  "Line ID": line_id
+  "Date": event_date
+  "Advertiser Name": advertiser
+  "Region": region
+  "Status": status
+  "Imps": impressions
+  "Revenue (USD)": revenue
+defaults:
+  region: unknown
+strip_money: [revenue, impressions]
+value_maps:
+  status: {DLV: delivered, "N/D": undelivered}
+date_formats:
+  event_date: ["%d/%m/%Y", "%Y.%m.%d"]
+casts: {impressions: int, revenue: decimal}
+drop_extra: true

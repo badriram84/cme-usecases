@@ -19,10 +19,10 @@ variables:
     default: 8cae1375ed5b12a8
   llm_small:
     description: Small LLM serving endpoint
-    default: system.ai.gpt-oss-20b
+    default: databricks-gpt-oss-20b
   llm_mid:
     description: Mid-size LLM serving endpoint
-    default: system.ai.gpt-oss-120b
+    default: databricks-gpt-oss-120b
 
 targets:
   dev:

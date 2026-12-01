@@ -1,0 +1,5 @@
+Line ID,Date,Advertiser Name,Region,Status,Imps,Revenue (USD),Junk
+L1,05/01/2026,Zorblax Media,north,DLV,"12,000","$1,234.50",x
+L2,06/01/2026,Plumfield Broadcasting,,N/D,500,(20.00),y
+L3,2026.01.07,Fakeville Outdoor Co,south,delivered,300,10,z
+L4,not-a-date,Zorblax Media,south,DLV,100,5,w

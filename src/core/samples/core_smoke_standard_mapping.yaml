@@ -1,0 +1,13 @@
+target_template: core_smoke
+columns:
+  line_id: line_id
+  event_date: event_date
+  advertiser: advertiser
+  region: region
+  status: status
+  impressions: impressions
+  revenue: revenue
+casts:
+  impressions: int
+  revenue: decimal
+drop_extra: true
