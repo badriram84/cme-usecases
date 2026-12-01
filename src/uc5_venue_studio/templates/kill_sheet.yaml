@@ -1,0 +1,9 @@
+name: kill_sheet
+columns:
+  - {name: event_id, type: string, required: true, description: Event identifier, example: "EVT-1001"}
+  - {name: section, type: string, required: true, description: Section the kill applies to, example: "101"}
+  - {name: row, type: string, required: true, description: Row the kill applies to, example: "C"}
+  - {name: seat_from, type: int, required: true, description: First seat number in the killed range, example: "1"}
+  - {name: seat_to, type: int, required: true, description: Last seat number in the killed range, example: "8"}
+  - {name: reason, type: string, required: true, allowed: [camera, stage, sound, sightline, other], description: Why the seats are killed, example: "camera"}
+  - {name: status, type: string, required: true, allowed: [confirmed, pending], description: Whether the kill is confirmed, example: "confirmed"}

@@ -28,3 +28,15 @@
   (d) expected_gap_amt is always positive money at stake (L4 and L6 are overbilling-type gaps, L12 is the unmatched line's amount).
   (e) Cancellation fees inside notice are billed as an extra invoice line for non-planted lines; planted L10 lines omit it.
   (f) Overpaid rows are excluded from the 3-5% planted total. (g) Job writes into the Volume root /Volumes/workspace/cme_uc1/raw/ (standard/, client_x/, truth/, pdf/).
+
+## Task 3 - UC5 templates, Delta tables, setup job: DONE
+- Templates (7 YAML + plain-English README.md) in src/uc5_venue_studio/templates/; DDL in sql/uc5/ddl (10_silver, 20_gold, 30_constraints: CHECK on allotment action);
+  configs config/uc5/guardrails.yaml and jurisdictions.yaml (all rows "verify before use"); loader src/uc5_venue_studio/configs.py;
+  job src/uc5_venue_studio/jobs/setup.py + `uc5_setup` in resources/uc5_jobs.yml; jurisdictions loaded by sql/uc5/load/10_load_jurisdictions.sql (cast to DECIMAL(9,6) in SQL).
+- Refactor: DDL runner moved to core/ddl.py (run_ddl); uc1 setup now delegates to it. uc1_setup re-run after the refactor: SUCCESS, constraint still amber/red/overpaid.
+- Tests: 90 passed (15 new for UC5).
+- Databricks: uc5_setup 1 run SUCCESS. Tables in workspace.cme_uc5 (10): silver_seats, silver_ticketer_export, silver_kill_sheet, silver_holds,
+  silver_resale_snapshots, silver_deal_sheet, silver_events, gold_price_recommendation, gold_allotment_recommendation, gold_jurisdiction_rule (5 rows loaded).
+- Choices: seat_number / seat_from / seat_to / price_level / quantity are ints; x,y are DECIMAL(18,4); expected_unsold_p50/p80 are BIGINT seat counts;
+  reason_codes is a comma-separated STRING. VT cap stored as markup cap 10% ("110 of original price"); two no-cap example states are TX and FL;
+  all_in_required is null (unknown) in every example row.

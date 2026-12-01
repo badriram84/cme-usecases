@@ -1,0 +1,8 @@
+name: resale_snapshots
+columns:
+  - {name: event_id, type: string, required: true, description: Event identifier, example: "EVT-1001"}
+  - {name: snapshot_at, type: timestamp, required: true, description: When the resale listings were captured, example: "2027-02-10T08:00:00"}
+  - {name: section, type: string, required: true, description: Section of the listing, example: "101"}
+  - {name: row, type: string, description: Row of the listing, example: "C"}
+  - {name: price, type: decimal, required: true, precision: 18, scale: 2, description: Asking price per ticket, example: "140.00"}
+  - {name: quantity, type: int, description: Number of tickets in the listing, example: "2"}

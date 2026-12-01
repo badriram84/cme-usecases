@@ -1,0 +1,7 @@
+name: deal_sheet
+columns:
+  - {name: event_id, type: string, required: true, description: Event identifier, example: "EVT-1001"}
+  - {name: deal_capacity, type: int, description: Capacity the deal with the artist or team is built on, example: "14500"}
+  - {name: scale_levels, type: int, description: Number of price levels (scales) in the deal, example: "6"}
+  - {name: min_price, type: decimal, precision: 18, scale: 2, description: Lowest face price allowed by the deal, example: "35.00"}
+  - {name: max_price, type: decimal, precision: 18, scale: 2, description: Highest face price allowed by the deal, example: "195.00"}

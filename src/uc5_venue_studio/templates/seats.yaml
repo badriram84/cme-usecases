@@ -1,0 +1,14 @@
+name: seats
+columns:
+  - {name: venue_id, type: string, required: true, description: Venue identifier, example: "VEN-01"}
+  - {name: configuration_id, type: string, required: true, description: "Seating configuration (end stage, in the round, center ice)", example: "CFG-ENDSTAGE"}
+  - {name: section, type: string, required: true, description: Section name or number, example: "101"}
+  - {name: row, type: string, required: true, description: Row label, example: "C"}
+  - {name: seat_number, type: int, required: true, description: Seat number within the row, example: "12"}
+  - {name: seat_id, type: string, required: true, description: Unique seat key used by the ticketer and the manifest, example: "VEN-01-101-C-12"}
+  - {name: x, type: decimal, precision: 18, scale: 4, description: Seat x position on the venue map, example: "41.25"}
+  - {name: y, type: decimal, precision: 18, scale: 4, description: Seat y position on the venue map, example: "18.5"}
+  - {name: is_accessible, type: bool, description: True for an accessible (ADA) seat, example: "false"}
+  - {name: is_companion, type: bool, description: True for a companion seat next to an accessible seat, example: "false"}
+  - {name: view_score, type: decimal, precision: 9, scale: 4, description: Quality of the view (higher is better), example: "0.8125"}
+  - {name: distance_score, type: decimal, precision: 9, scale: 4, description: Closeness to the stage or court (higher is closer), example: "0.7040"}

@@ -1,0 +1,7 @@
+# UC5 pricing guardrails. Percent values are plain percents (10 = 10%).
+max_step_pct: 10        # largest change to one price level in a single recommendation
+max_daily_pct: 10       # largest total change to a price level in one day
+renewal_cap_pct: 5      # largest increase for season-ticket renewals
+accessible_parity: true # accessible seats priced the same as the best comparable seats
+human_approval: true    # every recommendation needs a person's approval
+allow_decrease: true    # recommendations may lower a price

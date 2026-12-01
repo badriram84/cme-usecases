@@ -1,0 +1,9 @@
+name: holds
+columns:
+  - {name: event_id, type: string, required: true, description: Event identifier, example: "EVT-1001"}
+  - {name: party, type: string, required: true, allowed: [artist, promoter, sponsor, team, venue], description: Who holds the seats, example: "artist"}
+  - {name: section, type: string, required: true, description: Section held, example: "101"}
+  - {name: row, type: string, required: true, description: Row held, example: "C"}
+  - {name: seat_from, type: int, required: true, description: First seat number in the held range, example: "9"}
+  - {name: seat_to, type: int, required: true, description: Last seat number in the held range, example: "16"}
+  - {name: release_date, type: date, description: Date the hold is released back to sale, example: "2027-03-01"}
