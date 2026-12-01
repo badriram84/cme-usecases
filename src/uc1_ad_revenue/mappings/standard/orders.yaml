@@ -3,6 +3,6 @@ target_template: orders
 pattern: orders*
 casts:
   booked_units: decimal
-  net_rate: decimal
+  gross_rate: decimal
   agency_commission_pct: decimal
   cancellation_notice_days: int

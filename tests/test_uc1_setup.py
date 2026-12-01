@@ -16,10 +16,10 @@ BANDS = ROOT / "config" / "uc1" / "tolerance_bands.yaml"
 EXPECTED = {
     "orders": ["order_id", "order_line_id", "advertiser_id", "advertiser_name", "agency_id",
                "agency_name", "channel", "product", "guarantee_type", "billing_basis",
-               "booked_units", "unit_type", "net_rate", "rate_type", "start_date", "end_date",
+               "booked_units", "unit_type", "gross_rate", "rate_type", "start_date", "end_date",
                "agency_commission_pct", "cancellation_notice_days", "cancelled_date",
                "ad_server_line_id"],
-    "delivery_1p": ["date", "ad_server_line_id", "impressions", "clicks"],
+    "delivery_1p": ["date", "ad_server_line_id", "placement_id", "impressions", "clicks"],
     "verification_3p": ["date", "ad_server_line_id", "measured_impressions", "ivt_impressions",
                         "viewable_impressions"],
     "as_run": ["air_datetime", "station", "order_line_id", "ad_id", "daypart_booked",
@@ -33,7 +33,7 @@ EXPECTED = {
 COMPAT = {"string": ("STRING",), "int": ("BIGINT", "INT"), "decimal": ("DECIMAL",),
           "date": ("DATE",), "timestamp": ("TIMESTAMP",), "bool": ("BOOLEAN",)}
 EXPECTED_DEC = {"billed_amount": "DECIMAL(18,2)", "amount": "DECIMAL(18,2)",
-                "net_rate": "DECIMAL(18,6)", "rate_used": "DECIMAL(18,6)", "spot_rate": "DECIMAL(18,6)",
+                "gross_rate": "DECIMAL(18,6)", "rate_used": "DECIMAL(18,6)", "spot_rate": "DECIMAL(18,6)",
                 "agency_commission_pct": "DECIMAL(9,6)", "commission_pct_used": "DECIMAL(9,6)"}
 
 
@@ -70,9 +70,23 @@ def parse_ddl(text: str) -> dict[str, dict[str, str]]:
     return tables
 
 
+def apply_alters(tables, only=("silver_",)):
+    """Apply ADD COLUMN / RENAME COLUMN from the numbered ALTER files (in order) to a parsed schema."""
+    for f in sorted(DDL_DIR.glob("*.sql")):
+        for stmt in split_statements(render_sql(f.read_text(encoding="utf-8"), {"catalog": "c", "schema": "s"})):
+            m = re.match(r"ALTER TABLE c\.s\.(\w+) ADD COLUMN (\w+) (\w+(?:\(\d+,\d+\))?)", stmt)
+            if m and m.group(1).startswith(only):
+                tables[m.group(1)][m.group(2)] = m.group(3).upper()
+            m = re.match(r"ALTER TABLE c\.s\.(\w+) RENAME COLUMN (\w+) TO (\w+)", stmt)
+            if m and m.group(1).startswith(only):
+                t = tables[m.group(1)]
+                tables[m.group(1)] = {(m.group(3) if k == m.group(2) else k): v for k, v in t.items()}
+    return tables
+
+
 @pytest.fixture(scope="module")
 def silver():
-    return parse_ddl((DDL_DIR / "10_silver.sql").read_text(encoding="utf-8"))
+    return apply_alters(parse_ddl((DDL_DIR / "10_silver.sql").read_text(encoding="utf-8")))
 
 
 @pytest.fixture(scope="module")
@@ -181,7 +195,7 @@ def test_enum_validation_on_orders():
     t = load_template(TPL_DIR / "orders.yaml")
     row = {"order_id": "O1", "order_line_id": "O1-1", "advertiser_id": "A", "channel": "radio",
            "guarantee_type": "guaranteed", "billing_basis": "3p", "booked_units": "10",
-           "unit_type": "impressions", "net_rate": "5", "rate_type": "cpm",
+           "unit_type": "impressions", "gross_rate": "5", "rate_type": "cpm",
            "start_date": "2026-01-01", "end_date": "2026-02-01"}
     clean, rej = validate(pd.DataFrame([row, {**row, "channel": "ctv"}]), t)
     assert len(clean) == 1 and "not in linear|ctv|digital_video" in rej.loc[0, "reject_reason"]

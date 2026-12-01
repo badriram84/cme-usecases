@@ -121,6 +121,8 @@ def test_messy_format_and_value_maps():
 
 def test_load_sql_casts_match_silver_ddl():
     ddl = (ROOT / "sql/uc1/ddl/10_silver.sql").read_text(encoding="utf-8")
+    ddl = ddl.replace("net_rate DECIMAL", "gross_rate DECIMAL")  # renamed by 80_rename_net_rate_to_gross_rate.sql
+    assert "RENAME COLUMN net_rate TO gross_rate" in (ROOT / "sql/uc1/ddl/80_rename_net_rate_to_gross_rate.sql").read_text(encoding="utf-8")
     load = (ROOT / "sql/uc1/load/10_load_silver.sql").read_text(encoding="utf-8")
     stmts = split_statements(render_sql(load, {"catalog": "c", "schema": "s", "source_dir": "/v"}))
     assert len(stmts) == 8
@@ -134,3 +136,70 @@ def test_every_table_has_both_mappings():
         for t in TABLES:
             m = yaml.safe_load((MAPPINGS / variant / f"{t}.yaml").read_text(encoding="utf-8"))
             assert m["target_template"] == t and (TEMPLATES / f"{t}.yaml").exists()
+
+
+def test_placement_key_unique_and_matches_template(small):
+    d1 = small.tables["delivery_1p"]
+    assert list(d1.columns) == ["date", "ad_server_line_id", "placement_id", "impressions", "clicks"]
+    assert not d1.duplicated(["date", "ad_server_line_id", "placement_id"]).any()
+    assert d1["placement_id"].notna().all()
+    assert d1.groupby(["date", "ad_server_line_id"]).size().eq(small.cfg["delivery_splits"]).all()
+
+
+def test_gross_rate_and_billing_formula(small):
+    o = small.tables["orders"]
+    assert "gross_rate" in o.columns and "net_rate" not in o.columns
+    # a normal digital line-month bills units x gross_rate / 1000 x (1 - commission%)
+    inv = small.tables["invoices"].merge(o, on="order_line_id", how="inner", suffixes=("", "_o"))
+    ok = inv[(inv["rate_type"] == "cpm") & (inv["rate_used"] == inv["gross_rate"])
+             & (inv["commission_pct_used"].fillna(0) == inv["agency_commission_pct"].fillna(0))
+             & inv["billed_units"].notna()]
+    assert len(ok) > 20
+    calc = (ok["billed_units"] / 1000 * ok["gross_rate"] * (1 - ok["agency_commission_pct"].fillna(0) / 100)).round(2)
+    assert (calc - ok["billed_amount"]).abs().lt(0.011).all()
+
+
+def test_ddl_files_for_placement_and_rename_are_alter_only():
+    add = (ROOT / "sql/uc1/ddl/70_add_placement_id.sql").read_text(encoding="utf-8")
+    ren = (ROOT / "sql/uc1/ddl/80_rename_net_rate_to_gross_rate.sql").read_text(encoding="utf-8")
+    assert "ADD COLUMN placement_id STRING" in add
+    assert "RENAME COLUMN net_rate TO gross_rate" in ren
+    for t in (add, ren):
+        stmts = " ".join(split_statements(t)).upper()
+        assert "DROP" not in stmts
+
+
+def test_rename_rerun_is_skipped_but_other_errors_raise():
+    from core.ddl import run_ddl
+
+    class Fake:
+        def __init__(self, err):
+            self.err = err
+
+        def sql(self, s):
+            if "RENAME COLUMN" in s and self.err:
+                raise RuntimeError(self.err)
+            return self
+
+        def collect(self):
+            return []
+
+    d = ROOT / "sql/uc1/ddl"
+    assert run_ddl(Fake("[UNRESOLVED_COLUMN] A column net_rate cannot be resolved"), "c", "s", d) == []
+    with pytest.raises(RuntimeError):
+        run_ddl(Fake("syntax error near RENAME"), "c", "s", d)
+
+
+def test_add_column_rerun_is_skipped():
+    from core.ddl import run_ddl
+
+    class Fake:
+        def sql(self, s):
+            if "ADD COLUMN" in s:
+                raise RuntimeError("[FIELD_ALREADY_EXISTS] Column placement_id already exists")
+            return self
+
+        def collect(self):
+            return []
+
+    assert run_ddl(Fake(), "c", "s", ROOT / "sql/uc1/ddl") == []

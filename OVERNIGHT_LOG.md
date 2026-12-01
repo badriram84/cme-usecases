@@ -74,3 +74,16 @@ Gold tables in cme_uc1 are still empty (no detector yet).
 - Tests: 97 passed, 1 skipped (the real-Postgres apply test only runs with CME_TEST_PG=1 and psycopg installed; other apply logic is tested with a fake connection).
 - No Databricks commands for this task.
 - Decisions: added surrogate keys (decision_id, manifest_id, section_id); manifest has one row per event; a decision that is approved/rejected must carry approver + decided_at.
+
+# Session 2
+
+## Task A - UC1 fixes: DONE
+- placement_id: added to the delivery_1p template (after ad_server_line_id, required), `sql/uc1/ddl/70_add_placement_id.sql` (ALTER ADD COLUMN, nullable, last physical column),
+  generator (4 placements per line-day, ids like AS-50001-P1; key (date, ad_server_line_id, placement_id) is unique), client_x recipe/mapping, load SQL (selects placement_id last to match the physical order).
+  verification_3p is unchanged (still one row per line-day, no placement) - confirm.
+- net_rate -> gross_rate: template, README, mappings, recipe, load SQL, generator; `sql/uc1/ddl/80_rename_net_rate_to_gross_rate.sql` enables Delta column mapping then RENAME COLUMN (+ comment). billed = units x gross_rate x (1 - commission%) with a test of the formula.
+- core/ddl.py now also skips an ADD COLUMN whose column exists and a RENAME COLUMN whose old column is gone (so setup stays re-runnable). `ADD COLUMN IF NOT EXISTS` is a syntax error on this runtime, which is why the first uc1_setup run failed.
+- Tests: 102 passed, 1 skipped.
+- Databricks: uc1_setup 2 runs (1st failed on the IF NOT EXISTS syntax, 2nd SUCCESS); uc1_generate --small 2 runs (1st failed because placement_id was missing, 2nd SUCCESS).
+  Row counts: silver_orders 60, silver_delivery_1p 15,612, silver_verification_3p 3,903, silver_as_run 2,497, silver_invoices 150, silver_payments 50, silver_makegoods 6, truth_planted_gaps 50.
+  Not verified live: the "rename already done" skip on a re-run (covered by a fake-spark test only; run limit reached).

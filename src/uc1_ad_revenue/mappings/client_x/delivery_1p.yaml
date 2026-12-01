@@ -4,6 +4,7 @@ pattern: delivery_1p*
 columns:
   Day: date
   AdServer Line: ad_server_line_id
+  Placement: placement_id
   Imps: impressions
   Clicks: clicks
 strip_money:

@@ -18,7 +18,7 @@ tables:
       billing_basis: Bill Basis
       booked_units: Qty Booked
       unit_type: Unit
-      net_rate: Net Rate
+      gross_rate: Gross Rate
       rate_type: Rate Type
       start_date: Flight Start
       end_date: Flight End
@@ -28,7 +28,7 @@ tables:
       ad_server_line_id: AdServer ID
     split_by: channel
     format_columns:
-      net_rate: ${:,.2f}
+      gross_rate: ${:,.2f}
       booked_units: '{:,.0f}'
       agency_commission_pct: '{:.2f}%'
       cancellation_notice_days: '{:.0f} days'
@@ -61,6 +61,7 @@ tables:
     rename:
       date: Day
       ad_server_line_id: AdServer Line
+      placement_id: Placement
       impressions: Imps
       clicks: Clicks
     format_columns:

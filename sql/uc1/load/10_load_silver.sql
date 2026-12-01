@@ -16,7 +16,7 @@ SELECT
   billing_basis,
   CAST(booked_units AS DECIMAL(18,4)) AS booked_units,
   unit_type,
-  CAST(net_rate AS DECIMAL(18,6)) AS net_rate,
+  CAST(gross_rate AS DECIMAL(18,6)) AS gross_rate,
   rate_type,
   start_date,
   end_date,
@@ -35,7 +35,8 @@ SELECT
   impressions,
   clicks,
   '${source_dir}/delivery_1p.csv' AS _source_file,
-  current_timestamp() AS _ingested_at
+  current_timestamp() AS _ingested_at,
+  placement_id  -- added by ALTER (70_add_placement_id.sql), so it is the last physical column
 FROM stg_delivery_1p;
 
 INSERT OVERWRITE ${catalog}.${schema}.silver_verification_3p

@@ -18,7 +18,7 @@ Source: order management / sales system. One row per order line - the contract.
 - `billing_basis` - what the invoice should be based on: `1p` (our ad server count), `3p` (verification vendor count) or `currency` (fixed amount).
 - `booked_units` - quantity sold.
 - `unit_type` - what the quantity counts: `impressions`, `spots` or `grps`.
-- `net_rate` - price, read through `rate_type`.
+- `gross_rate` - price before agency commission, read through `rate_type`. The invoice should be units x gross_rate x (1 - commission%).
 - `rate_type` - `cpm` (per thousand impressions), `unit` (per spot or impression) or `cpp` (per rating point).
 - `start_date`, `end_date` - the flight dates.
 - `agency_commission_pct` - agency commission as a percent of gross.
@@ -27,9 +27,10 @@ Source: order management / sales system. One row per order line - the contract.
 - `ad_server_line_id` - the same line in the ad server; blank for linear.
 
 ## delivery_1p
-Source: ad server (first-party delivery). One row per day per ad server line.
+Source: ad server (first-party delivery). One row per day per placement of an ad server line.
 - `date` - delivery day.
 - `ad_server_line_id` - ad server line.
+- `placement_id` - the placement within the line; (`date`, `ad_server_line_id`, `placement_id`) is unique.
 - `impressions` - impressions the ad server counted.
 - `clicks` - clicks counted.
 

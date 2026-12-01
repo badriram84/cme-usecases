@@ -2,7 +2,7 @@
 
 Money maths is plain Python. Contract terms: a line is billed on its basis count
 (1p = ad server / as-run count, 3p = verification count, currency = booked amount) at
-net_rate, less agency commission: billed = units * rate * (1 - commission/100); cpm rates
+gross_rate, less agency commission: billed = units * gross_rate * (1 - commission/100); cpm rates
 are per thousand impressions. Normal data bills exactly that.
 
 Planted gaps (codes in config/uc1/gen.yaml) are chosen against a dollar budget so they
@@ -172,7 +172,7 @@ def _build_lines(cfg, rng):
                 "agency_id": ag["id"] if ag else None, "agency_name": ag["name"] if ag else None,
                 "channel": ch, "product": coregen.pick(rng, PRODUCTS[ch]),
                 "guarantee_type": "guaranteed" if rng.random() < (0.7 if linear else 0.65) else "non_guaranteed",
-                "billing_basis": basis, "unit_type": unit_type, "net_rate": rate, "rate_type": rate_type,
+                "billing_basis": basis, "unit_type": unit_type, "gross_rate": rate, "rate_type": rate_type,
                 "start_date": start, "end_date": end, "comm": comm,
                 "notice_days": notice, "cancelled_date": None,
                 "ad_server_line_id": None if linear else f"AS-{50000 + as_seq}",
@@ -244,7 +244,7 @@ def _build_line_months(cfg, rng, months, lines):
             booked = int(round(full[m] * act / _dim(ms)))
             lm = {"line": l, "m": m, "ms": ms, "act": act, "booked": booked, "used": False,
                   "n_pre": 0, "k_off": 0, "fee": None, "ref": l["order_line_id"],
-                  "rate_used": l["net_rate"], "comm_used": l["comm"], "basis_used": l["billing_basis"],
+                  "rate_used": l["gross_rate"], "comm_used": l["comm"], "basis_used": l["billing_basis"],
                   "d1": None, "d3": None, "mg_units": 0}
             if l["channel"] == "linear":
                 lm["billed_units"] = booked
@@ -277,7 +277,7 @@ def _build_line_months(cfg, rng, months, lines):
 def _reprice(lm):
     l = lm["line"]
     lm["billed_amount"] = _net(lm["billed_units"], lm["rate_used"], l["rate_type"], lm["comm_used"])
-    lm["billable_amount"] = _net(lm["billed_units"], l["net_rate"], l["rate_type"], l["comm"])
+    lm["billable_amount"] = _net(lm["billed_units"], l["gross_rate"], l["rate_type"], l["comm"])
 
 
 # --------------------------------------------------------------------------- planted gaps
@@ -319,7 +319,7 @@ def _plant_all(cfg, rng, lms, truth):
 
     def price(lm, units):
         l = lm["line"]
-        return _net(units, l["net_rate"], l["rate_type"], l["comm"])
+        return _net(units, l["gross_rate"], l["rate_type"], l["comm"])
 
     def record(code, lm, gap, desc):
         truth.add(code, {"order_line_id": lm["line"]["order_line_id"],
@@ -404,7 +404,7 @@ def _plant_all(cfg, rng, lms, truth):
         if l["special"] != "cancel_inside" or lm["ms"] != date(l["stop"].year, l["stop"].month, 1):
             continue
         flight_days = (l["end_date"] - l["start_date"]).days + 1
-        daily = _net(l["booked_units"], l["net_rate"], l["rate_type"], l["comm"]) / flight_days
+        daily = _net(l["booked_units"], l["gross_rate"], l["rate_type"], l["comm"]) / flight_days
         fee = round(daily * (l["notice_days"] - l["given"]), 2)
         cands.append({"lm": lm, "gap": fee})
     chosen = _select(cands, weights["L10"] * budget_total, rng)
@@ -422,18 +422,18 @@ def _plant_all(cfg, rng, lms, truth):
     for lm in plain_all:
         l = lm["line"]
         if rng.random() < 0.5:
-            r = round(l["net_rate"] * (1 - float(rng.uniform(0.05, 0.15))), 6)
+            r = round(l["gross_rate"] * (1 - float(rng.uniform(0.05, 0.15))), 6)
             new = _net(lm["billed_units"], r, l["rate_type"], lm["comm_used"])
             cands.append({"lm": lm, "gap": round(lm["billed_amount"] - new, 2), "rate": r, "comm": None})
         else:
             cu = (l["comm"] or 0.0) + 5.0
-            new = _net(lm["billed_units"], l["net_rate"], l["rate_type"], cu)
+            new = _net(lm["billed_units"], l["gross_rate"], l["rate_type"], cu)
             cands.append({"lm": lm, "gap": round(lm["billed_amount"] - new, 2), "rate": None, "comm": cu})
     for c in _select(cands, weights["L11"] * budget_total, rng):
         lm = c["lm"]
         if c["rate"] is not None:
             lm["rate_used"] = c["rate"]
-            what = f"rate {c['rate']} instead of {lm['line']['net_rate']}"
+            what = f"rate {c['rate']} instead of {lm['line']['gross_rate']}"
         else:
             lm["comm_used"] = c["comm"]
             what = f"commission {c['comm']}% instead of {lm['line']['comm'] or 0}%"
@@ -455,11 +455,11 @@ def _plant_all(cfg, rng, lms, truth):
 def _orders_frame(lines):
     cols = ["order_id", "order_line_id", "advertiser_id", "advertiser_name", "agency_id", "agency_name",
             "channel", "product", "guarantee_type", "billing_basis", "booked_units", "unit_type",
-            "net_rate", "rate_type", "start_date", "end_date", "agency_commission_pct",
+            "gross_rate", "rate_type", "start_date", "end_date", "agency_commission_pct",
             "cancellation_notice_days", "cancelled_date", "ad_server_line_id"]
     rows = [[l["order_id"], l["order_line_id"], l["advertiser_id"], l["advertiser_name"], l["agency_id"],
              l["agency_name"], l["channel"], l["product"], l["guarantee_type"], l["billing_basis"],
-             float(l["booked_units"]), l["unit_type"], l["net_rate"], l["rate_type"], l["start_date"],
+             float(l["booked_units"]), l["unit_type"], l["gross_rate"], l["rate_type"], l["start_date"],
              l["end_date"], l["comm"], l["notice_days"], l["cancelled_date"], l["ad_server_line_id"]]
             for l in lines]
     df = pd.DataFrame(rows, columns=cols)
@@ -481,7 +481,9 @@ def _delivery_frames(cfg, rng, lms):
         day1 = a1.sum(axis=1)
         clicks = (a1.reshape(-1) * rng.uniform(0.001, 0.006, size=n)).astype(np.int64)
         d1_parts.append(pd.DataFrame({"date": np.repeat(np.array(days, dtype=object), splits),
-                                      "ad_server_line_id": asid, "impressions": a1.reshape(-1),
+                                      "ad_server_line_id": asid,
+                                      "placement_id": np.tile([f"{asid}-P{k + 1}" for k in range(splits)], len(days)),
+                                      "impressions": a1.reshape(-1),
                                       "clicks": clicks}))
         meas = split_int(lm["d3"], day1 * rng.uniform(0.99, 1.01, size=len(days)) + 1e-9)
         d3_parts.append(pd.DataFrame({
@@ -522,7 +524,7 @@ def _as_run_frame(rng, lms):
             "air_datetime": ts, "station": l["station"], "order_line_id": l["order_line_id"],
             "ad_id": [creatives[int(i)] for i in rng.integers(3, size=n)],
             "daypart_booked": l["daypart"], "daypart_aired": aired, "status": status,
-            "spot_rate": float(l["net_rate"])}))
+            "spot_rate": float(l["gross_rate"])}))
         if n_pre:
             mg_rows.append((l["order_line_id"], n_pre,
                             (lm["ms"] + timedelta(days=int(day.max()))).isoformat()))
@@ -628,7 +630,7 @@ def _station_invoices(cfg, as_run, lms, n):
         out.append({"invoice_no": f"STN-{len(out) + 1:04d}", "station": l["station"],
                     "advertiser": l["advertiser_name"], "order_line_id": l["order_line_id"],
                     "period_start": lm["ms"], "period_end": _month_end(lm["ms"]),
-                    "rate": l["net_rate"], "commission": l["comm"] or 0.0,
+                    "rate": l["gross_rate"], "commission": l["comm"] or 0.0,
                     "spots": rows.reset_index(drop=True), "billed_units": lm["billed_units"],
                     "net_amount": lm["billed_amount"]})
     return out

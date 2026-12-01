@@ -14,7 +14,7 @@ columns:
   Bill Basis: billing_basis
   Qty Booked: booked_units
   Unit: unit_type
-  Net Rate: net_rate
+  Gross Rate: gross_rate
   Rate Type: rate_type
   Flight Start: start_date
   Flight End: end_date
@@ -23,7 +23,7 @@ columns:
   Cancelled On: cancelled_date
   AdServer ID: ad_server_line_id
 strip_money:
-- net_rate
+- gross_rate
 - booked_units
 - agency_commission_pct
 - cancellation_notice_days
@@ -52,7 +52,7 @@ date_formats:
   end_date: '%d/%m/%Y'
   cancelled_date: '%d/%m/%Y'
 casts:
-  net_rate: decimal
+  gross_rate: decimal
   booked_units: decimal
   agency_commission_pct: decimal
   cancellation_notice_days: int

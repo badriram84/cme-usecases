@@ -12,7 +12,7 @@ columns:
   - {name: billing_basis, type: string, required: true, allowed: ["1p", "3p", currency], description: "Which count the invoice is based on: first-party, third-party, or a fixed currency amount", example: "3p"}
   - {name: booked_units, type: decimal, precision: 18, scale: 4, required: true, description: Units booked (fractional for GRPs), example: 500000}
   - {name: unit_type, type: string, required: true, allowed: [impressions, spots, grps], description: What booked_units counts, example: impressions}
-  - {name: net_rate, type: decimal, precision: 18, scale: 6, required: true, description: Net rate as defined by rate_type, example: 18.50}
+  - {name: gross_rate, type: decimal, precision: 18, scale: 6, required: true, description: Gross rate (before agency commission) as defined by rate_type, example: 18.50}
   - {name: rate_type, type: string, required: true, allowed: [cpm, unit, cpp], description: "cpm = per thousand impressions, unit = per spot or impression, cpp = per rating point", example: cpm}
   - {name: start_date, type: date, required: true, description: Flight start, example: "2026-01-01"}
   - {name: end_date, type: date, required: true, description: Flight end, example: "2026-03-31"}
