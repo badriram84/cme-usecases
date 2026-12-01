@@ -20,6 +20,8 @@ class Column:
     description: str = ""
     example: object = None
     allowed: list | None = None   # optional allowed values (string columns)
+    precision: int | None = None  # decimal columns: target SQL precision
+    scale: int | None = None      # decimal columns: target SQL scale
 
 
 @dataclass

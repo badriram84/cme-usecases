@@ -7,4 +7,4 @@ columns:
   - {name: daypart_booked, type: string, description: Daypart the order bought, example: prime}
   - {name: daypart_aired, type: string, description: Daypart it actually aired in, example: late_fringe}
   - {name: status, type: string, required: true, allowed: [aired, preempted, makegood], description: Airing outcome, example: aired}
-  - {name: spot_rate, type: decimal, description: Rate charged for this spot, example: 1200.00}
+  - {name: spot_rate, type: decimal, precision: 18, scale: 6, description: Rate charged for this spot, example: 1200.00}

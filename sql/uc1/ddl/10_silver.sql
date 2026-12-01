@@ -1,6 +1,6 @@
 -- UC1 silver layer: one table per intake template (typed, validated rows).
--- Generated from src/uc1_ad_revenue/templates/*.yaml; money is DECIMAL(18,2), units DECIMAL(18,4),
--- percents DECIMAL(9,4). _source_file / _ingested_at carry lineage.
+-- Generated from src/uc1_ad_revenue/templates/*.yaml; amounts are DECIMAL(18,2), unit rates DECIMAL(18,6),
+-- units DECIMAL(18,4), percents DECIMAL(9,6). _source_file / _ingested_at carry lineage.
 -- Placeholders ${catalog} and ${schema} are substituted by the uc1_setup job.
 
 CREATE TABLE IF NOT EXISTS ${catalog}.${schema}.silver_orders (
@@ -16,11 +16,11 @@ CREATE TABLE IF NOT EXISTS ${catalog}.${schema}.silver_orders (
   billing_basis STRING NOT NULL COMMENT 'Which count the invoice is based on: first-party, third-party, or a fixed currency amount',
   booked_units DECIMAL(18,4) NOT NULL COMMENT 'Units booked (fractional for GRPs)',
   unit_type STRING NOT NULL COMMENT 'What booked_units counts',
-  net_rate DECIMAL(18,2) NOT NULL COMMENT 'Net rate as defined by rate_type',
+  net_rate DECIMAL(18,6) NOT NULL COMMENT 'Net rate as defined by rate_type',
   rate_type STRING NOT NULL COMMENT 'cpm = per thousand impressions, unit = per spot or impression, cpp = per rating point',
   start_date DATE NOT NULL COMMENT 'Flight start',
   end_date DATE NOT NULL COMMENT 'Flight end',
-  agency_commission_pct DECIMAL(9,4) COMMENT 'Agency commission as a percent of gross',
+  agency_commission_pct DECIMAL(9,6) COMMENT 'Agency commission as a percent of gross',
   cancellation_notice_days BIGINT COMMENT 'Days of notice required to cancel without penalty',
   cancelled_date DATE COMMENT 'Date the line was cancelled (blank if live)',
   ad_server_line_id STRING COMMENT 'Matching line id in the ad server (blank for linear)',
@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS ${catalog}.${schema}.silver_as_run (
   daypart_booked STRING COMMENT 'Daypart the order bought',
   daypart_aired STRING COMMENT 'Daypart it actually aired in',
   status STRING NOT NULL COMMENT 'Airing outcome',
-  spot_rate DECIMAL(18,2) COMMENT 'Rate charged for this spot',
+  spot_rate DECIMAL(18,6) COMMENT 'Rate charged for this spot',
   _source_file STRING COMMENT 'File the row came from',
   _ingested_at TIMESTAMP COMMENT 'When the row was loaded'
 ) USING DELTA
@@ -74,8 +74,8 @@ CREATE TABLE IF NOT EXISTS ${catalog}.${schema}.silver_invoices (
   billed_units DECIMAL(18,4) COMMENT 'Units billed',
   billed_amount DECIMAL(18,2) NOT NULL COMMENT 'Amount billed in USD',
   billing_basis_used STRING COMMENT 'Basis the billing system actually used',
-  rate_used DECIMAL(18,2) COMMENT 'Rate the billing system applied',
-  commission_pct_used DECIMAL(9,4) COMMENT 'Agency commission percent applied',
+  rate_used DECIMAL(18,6) COMMENT 'Rate the billing system applied',
+  commission_pct_used DECIMAL(9,6) COMMENT 'Agency commission percent applied',
   credit_memo_flag BOOLEAN COMMENT 'True if this line is a credit memo',
   _source_file STRING COMMENT 'File the row came from',
   _ingested_at TIMESTAMP COMMENT 'When the row was loaded'

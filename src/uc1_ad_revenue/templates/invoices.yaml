@@ -6,9 +6,9 @@ columns:
   - {name: agency_id, type: string, description: Agency billed, example: AGY-12}
   - {name: period_start, type: date, required: true, description: Billing period start, example: "2026-01-01"}
   - {name: period_end, type: date, required: true, description: Billing period end, example: "2026-01-31"}
-  - {name: billed_units, type: decimal, description: Units billed, example: 480000}
-  - {name: billed_amount, type: decimal, required: true, description: Amount billed in USD, example: 8880.00}
+  - {name: billed_units, type: decimal, precision: 18, scale: 4, description: Units billed, example: 480000}
+  - {name: billed_amount, type: decimal, precision: 18, scale: 2, required: true, description: Amount billed in USD, example: 8880.00}
   - {name: billing_basis_used, type: string, allowed: ["1p", "3p", currency], description: Basis the billing system actually used, example: "1p"}
-  - {name: rate_used, type: decimal, description: Rate the billing system applied, example: 18.50}
-  - {name: commission_pct_used, type: decimal, description: Agency commission percent applied, example: 15}
+  - {name: rate_used, type: decimal, precision: 18, scale: 6, description: Rate the billing system applied, example: 18.50}
+  - {name: commission_pct_used, type: decimal, precision: 9, scale: 6, description: Agency commission percent applied, example: 15}
   - {name: credit_memo_flag, type: bool, description: True if this line is a credit memo, example: false}

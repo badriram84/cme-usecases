@@ -32,7 +32,9 @@ EXPECTED = {
 }
 COMPAT = {"string": ("STRING",), "int": ("BIGINT", "INT"), "decimal": ("DECIMAL",),
           "date": ("DATE",), "timestamp": ("TIMESTAMP",), "bool": ("BOOLEAN",)}
-MONEY_COLS = {"net_rate", "spot_rate", "rate_used", "billed_amount", "amount"}
+EXPECTED_DEC = {"billed_amount": "DECIMAL(18,2)", "amount": "DECIMAL(18,2)",
+                "net_rate": "DECIMAL(18,6)", "rate_used": "DECIMAL(18,6)", "spot_rate": "DECIMAL(18,6)",
+                "agency_commission_pct": "DECIMAL(9,6)", "commission_pct_used": "DECIMAL(9,6)"}
 
 
 def parse_ddl(text: str) -> dict[str, dict[str, str]]:
@@ -94,8 +96,10 @@ def test_template_has_matching_silver_columns(name, silver):
     for c in t.columns:
         assert c.name in table, f"{name}.{c.name} missing from silver_{name}"
         assert table[c.name].startswith(COMPAT[c.type]), (name, c.name, c.type, table[c.name])
-        if c.name in MONEY_COLS:
-            assert table[c.name] == "DECIMAL(18,2)"
+        if c.type == "decimal":
+            assert table[c.name] == f"DECIMAL({c.precision},{c.scale})", c.name
+        if c.name in EXPECTED_DEC:
+            assert table[c.name] == EXPECTED_DEC[c.name], c.name
 
 
 def test_no_floating_point_in_silver_or_gold(silver, gold):
@@ -146,8 +150,30 @@ def test_setup_job_runs_all_ddl_with_fake_spark():
     sp = Fake()
     assert setup.run(sp, "workspace", "cme_uc1") == ["silver_orders"]
     creates = [s for s in sp.sql_log if s.startswith("CREATE TABLE")]
-    assert len(creates) == 10 and all("workspace.cme_uc1." in s for s in creates)
+    assert len(creates) == 10 and len([s for s in sp.sql_log if "ADD CONSTRAINT" in s]) == 4
+    assert all("workspace.cme_uc1." in s for s in creates) and all("workspace.cme_uc1." in s for s in creates)
     assert not any("${" in s for s in sp.sql_log)
+
+
+def test_constraints_skip_existing_but_raise_other_errors():
+    sys.path.insert(0, str(ROOT / "src"))
+    from uc1_ad_revenue.jobs import setup
+
+    class Fake:
+        def __init__(self, err):
+            self.err = err
+
+        def sql(self, s):
+            if "ADD CONSTRAINT" in s and self.err:
+                raise RuntimeError(self.err)
+            return self
+
+        def collect(self):
+            return []
+
+    assert setup.run(Fake("[DELTA_CONSTRAINT_ALREADY_EXISTS] Constraint x already exists"), "c", "s") == []
+    with pytest.raises(RuntimeError):
+        setup.run(Fake("syntax error near CHECK"), "c", "s")
 
 
 def test_enum_validation_on_orders():
@@ -182,13 +208,20 @@ def test_band_classification():
     pb = b["paid_vs_billed"]
     assert pb.classify(0) == "green" and pb.classify(0.8) == "amber" and pb.classify(1.5) == "red"
     assert pb.classify(0.5, days=60) == "red" and pb.classify(0.5, days=59) == "amber"
-    assert pb.classify(-2) == "red"
+    assert pb.classify(-2) == "overpaid" and pb.classify(-0.01, days=90) == "overpaid"
 
 
 def test_recoverability_factor():
     r = load_rules(BANDS)
     assert [r.recoverability_factor(a) for a in (0, 29, 30, 59, 60, 89, 90, 400)] == \
         [1.0, 1.0, 0.7, 0.7, 0.4, 0.4, 0.1, 0.1]
+
+
+def test_overpaid_not_recoverable():
+    r = load_rules(BANDS)
+    assert r.recoverable_amount(100.0, "overpaid", 10) == 0.0
+    assert r.recoverable_amount(100.0, "red", 10) == 100.0
+    assert r.recoverable_amount(100.0, "amber", 45) == 70.0
 
 
 def test_default_reasoning_effort():

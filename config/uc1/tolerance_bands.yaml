@@ -25,11 +25,12 @@ bands:
 
   paid_vs_billed:
     metric: "(billed - paid) / billed * 100   (percent shortfall; negative = overpaid)"
-    description: Cash received vs invoiced. Overpayment is neither green nor amber, so it lands red for review.
+    description: Cash received vs invoiced. Overpayment is its own outcome ("overpaid"), not red, and is never recoverable.
     green: {min: 0, max: 0}
     amber: {min: 0, max: 1}
     red: {min: 1}
     red_if_days_at_least: 60   # 60+ days unapplied is always red
+    overpaid_if_below: 0       # negative shortfall -> "overpaid" (checked first)
 
 # Share of a gap still realistically recoverable, by age in days (first tier with age < below_days).
 recoverability:

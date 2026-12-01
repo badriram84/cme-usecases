@@ -72,7 +72,8 @@ class Tier:
 @dataclass
 class TieredBand:
     """Green/amber/red bands on one metric. Order of evaluation: green, amber, else red.
-    red_if_days_at_least forces red when an item has been open/unapplied that long."""
+    red_if_days_at_least forces red when an item has been open/unapplied that long.
+    overpaid_if_below makes a value under that threshold its own outcome, "overpaid"."""
     name: str
     metric: str = ""
     description: str = ""
@@ -80,6 +81,7 @@ class TieredBand:
     amber: Tier = field(default_factory=Tier)
     red: Tier = field(default_factory=Tier)
     red_if_days_at_least: int | None = None
+    overpaid_if_below: float | None = None   # value below this -> "overpaid"
 
     @property
     def is_complete(self) -> bool:
@@ -87,6 +89,8 @@ class TieredBand:
             t.is_complete for t in (self.green, self.amber, self.red))
 
     def classify(self, value: float, abs_value: float | None = None, days: int | None = None) -> str:
+        if self.overpaid_if_below is not None and value < self.overpaid_if_below - 1e-9:
+            return "overpaid"
         if (self.red_if_days_at_least is not None and days is not None
                 and days >= self.red_if_days_at_least):
             return "red"
@@ -109,6 +113,12 @@ class RulesConfig:
     guardrails: dict[str, Guardrail] = field(default_factory=dict)
     tiered: dict[str, TieredBand] = field(default_factory=dict)
     recoverability: list[RecoverTier] = field(default_factory=list)
+
+    def recoverable_amount(self, gap_amt: float, outcome: str, age_days: float) -> float:
+        """Recoverable share of a gap. "overpaid" is never recoverable (we hold the customer's money)."""
+        if outcome == "overpaid":
+            return 0.0
+        return gap_amt * self.recoverability_factor(age_days)
 
     def recoverability_factor(self, age_days: float) -> float:
         """Share of a gap still realistically recoverable at this age (first tier with age < below_days)."""
@@ -134,7 +144,8 @@ def load_rules(path) -> RulesConfig:
                          abs_max=b.get(k, {}).get("abs_max")) for k in ("green", "amber", "red")}
         tiered[name] = TieredBand(name=name, metric=b.get("metric", ""),
                                   description=b.get("description", ""),
-                                  red_if_days_at_least=b.get("red_if_days_at_least"), **tiers)
+                                  red_if_days_at_least=b.get("red_if_days_at_least"),
+                                  overpaid_if_below=b.get("overpaid_if_below"), **tiers)
     recov = [RecoverTier(below_days=r.get("below_days"), factor=float(r["factor"]))
              for r in raw.get("recoverability", [])]
     return RulesConfig(bands=bands, guardrails=guards, tiered=tiered, recoverability=recov)

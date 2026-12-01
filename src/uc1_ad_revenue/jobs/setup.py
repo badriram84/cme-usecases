@@ -1,5 +1,6 @@
 """uc1_setup: run sql/uc1/ddl/*.sql (in name order) to create the UC1 Delta tables."""
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -12,6 +13,15 @@ from core.sqlrun import load_statements  # noqa: E402
 DDL_DIR = SRC.parent / "sql" / "uc1" / "ddl"
 
 
+def _is_add_constraint(stmt: str) -> bool:
+    return re.match(r"ALTER\s+TABLE\s+\S+\s+ADD\s+CONSTRAINT\b", stmt, re.I) is not None
+
+
+def _already_exists(err: Exception) -> bool:
+    msg = str(err).lower()
+    return "already_exists" in msg or "already exists" in msg
+
+
 def run(spark, catalog: str, schema: str, ddl_dir: Path = DDL_DIR) -> list[str]:
     values = {"catalog": catalog, "schema": schema}
     files = sorted(ddl_dir.glob("*.sql"))
@@ -21,7 +31,12 @@ def run(spark, catalog: str, schema: str, ddl_dir: Path = DDL_DIR) -> list[str]:
         stmts = load_statements(f, values)
         print(f"{f.name}: {len(stmts)} statements")
         for s in stmts:
-            spark.sql(s)
+            try:
+                spark.sql(s)
+            except Exception as e:  # constraints are re-run on every setup; skip existing ones
+                if _is_add_constraint(s) and _already_exists(e):
+                    continue
+                raise
     rows = spark.sql(f"SHOW TABLES IN {catalog}.{schema}").collect()
     return sorted(r["tableName"] for r in rows)
 

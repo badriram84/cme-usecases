@@ -3,5 +3,5 @@ columns:
   - {name: payment_id, type: string, required: true, description: Payment identifier, example: PAY-3001}
   - {name: payment_date, type: date, required: true, description: Date cash was received, example: "2026-02-20"}
   - {name: payer_id, type: string, description: Agency or advertiser that paid, example: AGY-12}
-  - {name: amount, type: decimal, required: true, description: Amount received in USD, example: 8880.00}
+  - {name: amount, type: decimal, precision: 18, scale: 2, required: true, description: Amount received in USD, example: 8880.00}
   - {name: remittance_invoice_id, type: string, description: Invoice the remittance says it pays (blank if unapplied), example: INV-9001}

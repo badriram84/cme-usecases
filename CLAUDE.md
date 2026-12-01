@@ -34,5 +34,5 @@ Two use cases on Databricks sharing one core library:
 - `config/dev.yaml`: workspace facts
 
 ## Data rules
-- Money types: bronze may hold money as DOUBLE; silver and gold always cast money to `DECIMAL(18,2)` in SQL.
+- Money types: bronze may hold money as DOUBLE; silver and gold always cast money to `DECIMAL(18,2)` in SQL (amounts). Exceptions: unit rates are `DECIMAL(18,6)` and percentages `DECIMAL(9,6)`.
 - Mapping step order (core/reader): rename, defaults, strip_money, value_maps, date_formats, casts, drop_extra. Integer columns with thousands separators go under `strip_money`.
