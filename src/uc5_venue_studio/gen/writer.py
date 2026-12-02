@@ -113,6 +113,7 @@ def generate(cfg: dict, out, keep_ticketer: bool = False, limit_events: int | No
     shutil.copyfile(RECIPE, cx / "client_x_recipe.yaml")
     truth.mkdir(parents=True, exist_ok=True)
     ds.pricing_truth.to_csv(truth / "pricing_planted.csv", index=False)
+    ds.pricing_oracle.to_csv(truth / "pricing_oracle.csv", index=False)
     ds.manifest_errors.to_csv(truth / "manifest_errors.csv", index=False)
     ds.decoys.to_csv(truth / "decoys.csv", index=False)
     ds.guardrails.to_csv(truth / "guardrail_planted.csv", index=False)

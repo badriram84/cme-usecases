@@ -16,6 +16,6 @@ level:
   pace_cap_pct: 3.0
   weekday_adj_pct: -1.0     # events on a weekday (Mon-Thu) price a little lower
 model:
-  pooled: true              # slopes shared by the events decided on or before each event (false = every event fitted alone)
+  pooled: false             # false = every event fitted on its own sections (default since U5-3.3); true = slopes shared by earlier events
   min_pool_events: 10       # fewer earlier events than this -> the event's own fit
   context_ridge: 3.0        # ridge penalty of the regression of event levels on the event context

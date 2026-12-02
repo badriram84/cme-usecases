@@ -41,6 +41,11 @@ INSERT OVERWRITE ${catalog}.${schema}.truth_pricing_planted
 SELECT event_id, section, planted, CAST(magnitude_pct AS DECIMAL(9,6))
 FROM stg_truth_pricing;
 
+INSERT OVERWRITE ${catalog}.${schema}.truth_pricing_oracle
+SELECT event_id, section_id, CAST(face_price AS DECIMAL(18,2)), CAST(true_value_price AS DECIMAL(18,2)),
+       CAST(gap_pct AS DECIMAL(9,6)), gap_source
+FROM stg_truth_oracle;
+
 INSERT OVERWRITE ${catalog}.${schema}.truth_decoys
 SELECT event_id, decoy_type, check_code, COALESCE(section, '') AS section, COALESCE(`row`, '') AS `row`,
        COALESCE(seat, '') AS seat, description

@@ -1,3 +1,12 @@
-# Targets for the pricing suite in uc5_score: planted over-priced sections should get a decrease, under-priced an increase.
-recall: 0.70       # floor targets: the planted gaps now sit in noise (confounders, section noise), so the bar is lower
+# Targets for the pricing suites in uc5_score. Set before the U5-3.3 run; not tuned after seeing scores.
+# Old planted-only line (suite pricing_planted, informational since U5-3.3):
+recall: 0.70
 precision: 0.70
+# Oracle line (suite pricing): truth is the generator's value model (truth/pricing_oracle), not only the planted gaps.
+material_gap_pct: 15      # a section is materially mispriced when |true value / face - 1| >= this
+precision_at: 200         # N for the ranked list
+precision_at_n: 0.80      # (b) share of the top-N flags (ranked by $ at stake) that are right
+oracle_usd_recall: 0.75   # (b) $-weighted recall
+oracle_recall: 0.70       # (a) overall recall
+oracle_precision: 0.70    # (a) overall precision
+# Merge rule: (a) recall and precision both met, or (b) precision at N and $ recall both met.

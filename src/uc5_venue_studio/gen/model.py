@@ -28,6 +28,7 @@ GUARDRAIL_TYPES = ["step_cap", "jurisdiction_cap", "deal_floor", "ada_parity"]
 CONTEXT_COLS = ["event_id", "dow", "month", "team_form", "competing", "weather", "artist_tier"]
 CODES = [f"M{j}" for j in range(1, 12)]
 PRICING_COLS = ["event_id", "section", "planted", "magnitude_pct"]
+ORACLE_COLS = ["event_id", "section_id", "face_price", "true_value_price", "gap_pct", "gap_source"]
 
 
 def load_gen_config(path=None, small: bool = False, hard_mode: bool | None = None) -> dict:
@@ -136,6 +137,7 @@ class Dataset:
     cfg: dict
     ticketer: dict = field(default_factory=dict)
     stats: dict = field(default_factory=dict)
+    pricing_oracle: pd.DataFrame = None
 
 
 # --------------------------------------------------------------------------- schedule
@@ -426,6 +428,19 @@ def _resale(ed: EventData, cfg: dict) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["event_id", "snapshot_at", "section", "row", "price", "quantity"])
 
 
+def _oracle(ed: EventData, cfg: dict, kind_sec: np.ndarray) -> list[dict]:
+    """True value of every section from the demand model with the sampling noise off (no random sales draw, no resale noise).
+    The lasting section terms are the planted gap (ed.shock) and the section's value noise (ed.sec_noise); both move true value
+    through the elasticity. Event-wide terms (demand, day of week, form...) move every section alike and are not a section's gap.
+    true_value_price = face x exp((shock + value noise) / elasticity); gap_pct = true / face - 1 in percent."""
+    ctx = ed.ctx
+    face = pd.Series(ed.face).groupby(ctx.sec_code).mean().to_numpy()
+    lg = (ed.shock + ed.sec_noise) / cfg["demand"]["elasticity"]
+    return [{"event_id": ed.ev["event_id"], "section_id": sec, "face_price": round(float(face[c]), 2),
+             "true_value_price": round(float(face[c] * np.exp(lg[c])), 2), "gap_pct": round(float(np.expm1(lg[c]) * 100), 4),
+             "gap_source": "planted" if kind_sec[c] != 0 else "value_drift"} for c, sec in enumerate(ctx.sections)]
+
+
 def clean_sellable(ed: EventData) -> int:
     """Seats left for sale: not confirmed-killed, not accessible/companion, not pending-killed, not held, not operational."""
     o, p = ed.occ, ed.ctx.protected
@@ -508,7 +523,7 @@ def _guardrails(ed: EventData, cfg: dict, types: set, grng, kind, mag, pricing_r
 
 def gen_event(i: int, ev: dict, ctx: SeatCtx, cfg: dict, codes: set, pricing_rows: list, decoy_types: set = frozenset(),
               decoy_rows: list | None = None, context: dict | None = None, gr_types: set = frozenset(),
-              gr_rows: list | None = None) -> EventData:
+              gr_rows: list | None = None, oracle_rows: list | None = None) -> EventData:
     rng = np.random.default_rng([cfg["seed"], 1000 + i])
     ed = EventData(ev=ev, ctx=ctx, rng=rng)
     ed.occ = np.zeros(ctx.n, np.int8)
@@ -538,6 +553,8 @@ def gen_event(i: int, ev: dict, ctx: SeatCtx, cfg: dict, codes: set, pricing_row
         _decoys(ed, cfg, decoy_types, decoy_rows if decoy_rows is not None else [])
     ed.sec_noise = rng.normal(0, cfg["demand"]["section_noise"], len(ctx.sections))
     ed.ticketer = _sales(ed, cfg)
+    if oracle_rows is not None:
+        oracle_rows += _oracle(ed, cfg, kind_sec)
     ed.resale = _resale(ed, cfg)
     sellable = clean_sellable(ed)
     noise = cfg["deal_noise_pct"] / 100.0
@@ -694,12 +711,12 @@ def build_dataset(cfg: dict, ticketer_sink=None, keep_ticketer: bool = False, li
     context = event_context(cfg, events)
     gr_types = assign_guardrails(cfg, len(events))
     cfg = {**cfg, "_scenarios": scenario_count(cfg, len(events))}       # step_cap stops at this many events
-    pricing_rows, err_rows, decoy_rows, gr_rows = [], [], [], []
+    pricing_rows, err_rows, decoy_rows, gr_rows, oracle_rows = [], [], [], [], []
     kills, holds, deals, resales = [], [], [], []
     kept, tick_rows = {}, 0
     for i, ev in enumerate(events):
         ed = gen_event(i, ev, ctxs[ev["configuration_id"]], cfg, codes.get(i, set()), pricing_rows,
-                       decoy_types.get(i, set()), decoy_rows, context[ev["event_id"]], gr_types.get(i, set()), gr_rows)
+                       decoy_types.get(i, set()), decoy_rows, context[ev["event_id"]], gr_types.get(i, set()), gr_rows, oracle_rows)
         ed.coupled = i in coupled
         err_rows += plant_errors(ed, cfg, sorted(codes.get(i, set()), key=lambda c: int(c[1:])), i)
         decoy_rows += aisle_decoys(ed, ctxs[ev["configuration_id"]]) if cfg.get("hard_mode") else []
@@ -731,4 +748,5 @@ def build_dataset(cfg: dict, ticketer_sink=None, keep_ticketer: bool = False, li
              "manifest_errors_by_code": errors["check_code"].value_counts().to_dict(),
              "decoys_by_type": decoys["decoy_type"].value_counts().to_dict(),
              "pricing_pairs": len(pricing), "guardrails_by_type": guardrails["guardrail"].value_counts().to_dict()}
-    return Dataset(tables, pricing, errors, decoys, guardrails, ctx_df, maps, cfg, kept, stats)
+    return Dataset(tables, pricing, errors, decoys, guardrails, ctx_df, maps, cfg, kept, stats,
+                   pd.DataFrame(oracle_rows, columns=ORACLE_COLS))

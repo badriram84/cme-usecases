@@ -542,7 +542,7 @@ def test_guardrail_scoring_counts_fired_where_planted_and_natural_firings():
                           "section": ["110", "110", "", ""], "price_level": [None, None, 6, 3]})
     rows = {r[1]: r for r in score_job.guardrail_rows(sig, rec, truth, 10.0)}
     assert rows["step_cap"][5] == 1.0 and rows["step_cap"][6] == 1.0     # one planted and hit, one more
-    assert rows["step_cap"][3] == 2 and "1 firings on unplanted" in rows["step_cap"][9]               # E2 clipped too: a natural clamp
+    assert rows["step_cap"][3] == 2 and "2 of 2 raw recommendations" in rows["step_cap"][9]               # E2 clipped too: a natural clamp
     assert rows["jurisdiction_cap"][7] and rows["deal_floor"][7]
     assert rows["ada_parity"][5] == 0.0 and not rows["ada_parity"][7]                                 # planted, did not fire
 
