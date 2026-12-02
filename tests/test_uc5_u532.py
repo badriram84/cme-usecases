@@ -155,22 +155,6 @@ def _signals(rows):
     return pd.DataFrame(rows, columns=["event_id", "section", "direction"])
 
 
-def test_guardrail_scope_keeps_scenario_sections_and_levels_out_of_the_pricing_suite():
-    gt = pd.DataFrame({"event_id": ["E1", "E2", "E3", "E4"], "guardrail": ["step_cap", "deal_floor", "ada_parity", "jurisdiction_cap"],
-                       "section": ["101", "102", "", "104"], "price_level": [None, 5.0, 4.0, None]})
-    cells = pd.DataFrame({"event_id": ["E3", "E3", "E3", "E1"], "section": ["201", "202", "203", "101"], "price_level": [3, 4, 1, 1]})
-    scope = score_job.guardrail_scope(gt, cells)
-    assert scope == {("E2", "102"), ("E4", "104"), ("E3", "201"), ("E3", "202")}      # levels 3 and 4 of E3, not level 1; step_cap (E1) is scored in the pricing suite
-    truth = pd.DataFrame({"event_id": ["E1", "E5", "E5"], "section": ["101", "110", "111"], "planted": ["under", "under", "over"],
-                          "magnitude_pct": [80.0, 30.0, 12.0]})
-    sig = _signals([("E1", "101", "increase"), ("E5", "110", "increase"), ("E5", "111", "increase"), ("E5", "112", "decrease")])
-    rows = {r[1]: r for r in score_job.pricing_rows(sig, truth, {"recall": 0.7, "precision": 0.7}, excluded=scope)}
-    assert rows["ALL"][2] == 3 and rows["ALL"][3] == 4 and rows["ALL"][4] == 2          # E1 (step_cap) is in the pricing suite
-    assert rows["SCOPE_EXCLUDED"][2] == 0 and rows["SCOPE_EXCLUDED"][3] == 0
-    assert rows["GAP_GE25"][2] == 2 and rows["GAP_GE25"][5] == 1.0 and rows["GAP_LT15"][2] == 1 and rows["GAP_LT15"][5] == 0.0
-    assert rows["GAP_15_25"][2] == 0 and rows["GAP_15_25"][5] is None
-
-
 def test_dollar_weighted_recall_weights_a_miss_by_its_stake():
     truth = pd.DataFrame({"event_id": ["E1", "E1"], "section": ["101", "102"], "planted": ["under", "under"], "magnitude_pct": [30.0, 10.0]})
     stakes = pd.DataFrame({"event_id": ["E1", "E1"], "section": ["101", "102"], "avg_face": [100.0, 100.0], "unsold": [100, 50]})

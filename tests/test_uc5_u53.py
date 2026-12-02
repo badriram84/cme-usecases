@@ -532,19 +532,20 @@ def test_section_step_cap_and_jurisdiction_cap_in_the_signal():
     assert (capped["change_pct"].clip(lower=0) <= 5.0 + 1e-9).all()
 
 
-def test_guardrail_scoring_counts_fired_where_planted_and_natural_firings():
+def test_guardrail_scoring_is_integrity_per_registered_guardrail():
     sig = pd.DataFrame({"event_id": ["E1", "E1", "E2"], "section": ["110", "111", "110"],
                         "reason_codes": ["GUARDRAIL_CAPPED", "NO_SIGNAL", "GUARDRAIL_CAPPED,JURISDICTION_CAP"],
                         "raw_change_pct": [14.0, 0.0, 12.0], "change_pct": [10.0, 0.0, 5.0]})
-    rec = pd.DataFrame({"event_id": ["E3"], "price_level": [6], "reason_codes": ["DEAL_FLOOR"], "current_face": [40.0],
-                        "recommended_face": [40.0], "floor": [40.0]})
+    rec = pd.DataFrame({"event_id": ["E3", "E3"], "price_level": [5, 6], "reason_codes": ["", "DEAL_FLOOR"], "current_face": [45.0, 40.0],
+                        "recommended_face": [45.0, 40.0], "floor": [40.0, 40.0], "max_price": [50.0, None]})
     truth = pd.DataFrame({"event_id": ["E1", "E2", "E3", "E4"], "guardrail": ["step_cap", "jurisdiction_cap", "deal_floor", "ada_parity"],
                           "section": ["110", "110", "", ""], "price_level": [None, None, 6, 3]})
     rows = {r[1]: r for r in score_job.guardrail_rows(sig, rec, truth, 10.0)}
-    assert rows["step_cap"][5] == 1.0 and rows["step_cap"][6] == 1.0     # one planted and hit, one more
-    assert rows["step_cap"][3] == 2 and "2 of 2 raw recommendations" in rows["step_cap"][9]               # E2 clipped too: a natural clamp
-    assert rows["jurisdiction_cap"][7] and rows["deal_floor"][7]
-    assert rows["ada_parity"][5] == 0.0 and not rows["ada_parity"][7]                                 # planted, did not fire
+    assert rows["step_cap"][2] == 2 and rows["step_cap"][4] == 2 and rows["step_cap"][5] == 1.0
+    assert all(rows[g][7] for g in ("step_cap", "jurisdiction_cap", "deal_floor", "ada_parity"))
+    bad = rec.assign(recommended_face=[55.0, 30.0])                       # above the limit, below the floor, rising with the level
+    rows = {r[1]: r for r in score_job.guardrail_rows(sig, bad, truth, 10.0)}
+    assert not rows["jurisdiction_cap"][7] and not rows["deal_floor"][7]
 
 
 def test_forecast_mlflow_logging_never_fails_the_job():

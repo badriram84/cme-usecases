@@ -139,6 +139,9 @@ class Dataset:
     stats: dict = field(default_factory=dict)
     pricing_oracle: pd.DataFrame = None
 
+from uc5_venue_studio.gen.demand import seat_logit  # noqa: E402
+from uc5_venue_studio.gen.oracle import pricing_oracle  # noqa: E402
+
 
 # --------------------------------------------------------------------------- schedule
 def schedule_events(cfg: dict) -> list[dict]:
@@ -364,10 +367,7 @@ def _sales(ed: EventData, cfg: dict) -> pd.DataFrame:
     surplus = ctx.rank - price_pos
     demand = float(rng.normal(d["mean"][cat], d["sd"]))
     ed.hot = demand - d["mean"][cat] + ed.adj
-    logit = (demand + ed.adj + 2.0 * (ctx.rank - 0.5) + d["elasticity"] * surplus + ed.shock[ctx.sec_code]
-             + ed.sec_noise[ctx.sec_code] - np.where(ctx.protected, 1.0, 0.0) - d["upper_bowl"] * ctx.upper)
-    if ed.lvl_shock is not None:
-        logit = logit + ed.lvl_shock[ed.level - 1]
+    logit = seat_logit(ed, d, demand, surplus)
     ed.p_sell = 1 / (1 + np.exp(-logit))
     sold = (ed.occ == 0) & (rng.random(n) < ed.p_sell)
     status = np.where(ed.occ == 1, "killed", np.where(ed.occ == 0, np.where(sold, "sold", "available"),
@@ -426,19 +426,6 @@ def _resale(ed: EventData, cfg: dict) -> pd.DataFrame:
             rows.append((ev["event_id"], ts, sec, sold_rows[int(rng.integers(len(sold_rows)))],
                          round(max(price, 1.0), 2), int(rng.integers(1, 7))))
     return pd.DataFrame(rows, columns=["event_id", "snapshot_at", "section", "row", "price", "quantity"])
-
-
-def _oracle(ed: EventData, cfg: dict, kind_sec: np.ndarray) -> list[dict]:
-    """True value of every section from the demand model with the sampling noise off (no random sales draw, no resale noise).
-    The lasting section terms are the planted gap (ed.shock) and the section's value noise (ed.sec_noise); both move true value
-    through the elasticity. Event-wide terms (demand, day of week, form...) move every section alike and are not a section's gap.
-    true_value_price = face x exp((shock + value noise) / elasticity); gap_pct = true / face - 1 in percent."""
-    ctx = ed.ctx
-    face = pd.Series(ed.face).groupby(ctx.sec_code).mean().to_numpy()
-    lg = (ed.shock + ed.sec_noise) / cfg["demand"]["elasticity"]
-    return [{"event_id": ed.ev["event_id"], "section_id": sec, "face_price": round(float(face[c]), 2),
-             "true_value_price": round(float(face[c] * np.exp(lg[c])), 2), "gap_pct": round(float(np.expm1(lg[c]) * 100), 4),
-             "gap_source": "planted" if kind_sec[c] != 0 else "value_drift"} for c, sec in enumerate(ctx.sections)]
 
 
 def clean_sellable(ed: EventData) -> int:
@@ -554,7 +541,7 @@ def gen_event(i: int, ev: dict, ctx: SeatCtx, cfg: dict, codes: set, pricing_row
     ed.sec_noise = rng.normal(0, cfg["demand"]["section_noise"], len(ctx.sections))
     ed.ticketer = _sales(ed, cfg)
     if oracle_rows is not None:
-        oracle_rows += _oracle(ed, cfg, kind_sec)
+        oracle_rows += pricing_oracle(ed, cfg, kind_sec)
     ed.resale = _resale(ed, cfg)
     sellable = clean_sellable(ed)
     noise = cfg["deal_noise_pct"] / 100.0

@@ -39,3 +39,16 @@ Two use cases on Databricks sharing one core library:
 - Findings: rules write findings only for amber, red or overpaid; green is never a finding. Overpaid is never recoverable (recoverable amount 0).
 - Schema changes go in new numbered SQL files under `sql/uc1/ddl` (or `sql/uc5/ddl`) as ALTER statements; never drop tables that may hold data.
 - DDL runner: each numbered file runs once and is recorded in `<schema>._ddl_applied` (name, checksum). Never edit an applied file (a changed checksum fails the setup job); add a new numbered file.
+
+## Modularity (standing rule, both use cases)
+- One concern per module. UC5: generator parts, demand model, pricing variants, guardrails, allotment, simulator and each scorer suite are separate modules.
+- Pluggable parts go through a registry selected by config (UC5: `variant` in `config/uc5/pricing.yaml` -> `pricing/variants`), so a new one is a new module, not an engine edit.
+- Each guardrail is its own module with its own fixture test, registered in a list (`pricing/guardrails/__init__.py`).
+- The simulator is scorer-side (`scoring/simulator.py`); the pricing engine must not import it or the truth (test).
+- Thresholds and gates live in config, not code. Shared code goes in `src/core` only when both use cases use it.
+- A module over 400 lines gets a warning from the size test; refactor only what a step touches.
+
+## Merge policy
+- Merge into main locally when full `pytest -q` (all use cases) passes and no previously passing suite regresses.
+- A pricing or quality gate is reported as met or missed. Missing it does not block the merge; it blocks "demo-ready".
+- Gates are set before a run and are never changed after seeing a result.

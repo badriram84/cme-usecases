@@ -198,3 +198,23 @@ resources:
               - ${var.schema}
               - --volume
               - raw
+
+    uc5_compare_variants:
+      name: uc5_compare_variants
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+      tasks:
+        - task_key: compare
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/uc5_venue_studio/jobs/compare_variants.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${var.schema}

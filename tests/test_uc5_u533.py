@@ -20,6 +20,7 @@ from uc5_venue_studio.gen.writer import folders  # noqa: E402
 from uc5_venue_studio.jobs import score as score_job  # noqa: E402
 from uc5_venue_studio.manifest.inputs import score_issues  # noqa: E402
 from uc5_venue_studio.pricing import engine as price  # noqa: E402
+from uc5_venue_studio.pricing.guardrails import step_cap as step_cap_module  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = yaml.safe_load((ROOT / "config/uc5/pricing_targets.yaml").read_text(encoding="utf-8"))
@@ -101,8 +102,8 @@ def test_oracle_gap_follows_the_value_model_and_planted_gaps(season):
 
 
 def test_oracle_is_deterministic_and_never_uses_engine_output():
-    text = (ROOT / "src/uc5_venue_studio/gen/model.py").read_text(encoding="utf-8")
-    body = text.split("def _oracle", 1)[1].split("\ndef ", 1)[0]
+    text = (ROOT / "src/uc5_venue_studio/gen/oracle.py").read_text(encoding="utf-8")
+    body = text.split("def pricing_oracle", 1)[1].split("\ndef ", 1)[0]
     code = body.split('"""')[2]
     assert "rng" not in code and "random" not in code              # sampling noise is off: no random draw in the oracle
     assert "engine" not in code and "signal" not in code
@@ -160,29 +161,11 @@ def test_merge_rule_row_is_met_by_either_basis():
     assert TARGETS["material_gap_pct"] == 15 and TARGETS["oracle_recall"] == 0.70 and TARGETS["precision_at_n"] == 0.80
 
 
-def test_guardrail_scenario_sections_stay_out_of_oracle_pricing_except_step_cap():
-    assert "step_cap" not in score_job.SECTION_SCENARIOS and "deal_floor" in score_job.SECTION_SCENARIOS
-    gt = pd.DataFrame({"event_id": ["E1", "E2"], "guardrail": ["step_cap", "deal_floor"], "section": ["S0", "S1"], "price_level": [None, 5.0]})
-    scope = score_job.guardrail_scope(gt, pd.DataFrame({"event_id": [], "section": [], "price_level": []}))
-    assert scope == {("E2", "S1")}
-
-
 def test_pricing_code_default_is_per_event_fit():
-    assert price.load_pricing_config()["model"]["pooled"] is False
+    assert price.load_pricing_config()["variant"] == "per_event"
 
 
 # --------------------------------------------------------------------------- 4. step_cap: a guardrail test, not a detection test
-def test_step_cap_fixture_forced_plus_25_is_clipped_to_plus_10_with_the_code():
-    for i in range(9):
-        cur = 50.0 + 10 * i
-        new, codes = price.clamp_step(cur, cur * 1.25, G["max_step_pct"])
-        assert new == pytest.approx(cur * 1.10) and codes == ["GUARDRAIL_CAPPED"]
-    sig = pd.DataFrame({"raw_change_pct": [25.0] * 9, "change_pct": [10.0] * 9, "reason_codes": ["PACE_AHEAD,GUARDRAIL_CAPPED"] * 9})
-    assert score_job.step_cap_integrity(sig, G["max_step_pct"]) == {"n": 9, "clipped": 9}
-    bad = sig.assign(change_pct=[10.0] * 8 + [25.0])
-    assert score_job.step_cap_integrity(bad, G["max_step_pct"]) == {"n": 9, "clipped": 8}
-
-
 def test_step_cap_on_the_real_signal_path_clips_every_forced_raw_move(season, pace):
     ds = season[0]
     sec = section_inputs(ds, pace, 14)
@@ -191,5 +174,5 @@ def test_step_cap_on_the_real_signal_path_clips_every_forced_raw_move(season, pa
     out = price.section_signals(sec, cfg, G, 3, days_out=14)
     big = out[out["raw_change_pct"].abs() > G["max_step_pct"]]
     assert len(big) >= 9
-    assert score_job.step_cap_integrity(out, G["max_step_pct"]) == {"n": len(big), "clipped": len(big)}
+    assert (lambda r: (r["n"], r["ok"]))(step_cap_module.integrity(out, None, G["max_step_pct"])) == (len(big), len(big))
     assert (big["change_pct"].abs() <= G["max_step_pct"] + 1e-9).all()

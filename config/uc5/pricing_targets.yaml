@@ -10,3 +10,8 @@ oracle_usd_recall: 0.75   # (b) $-weighted recall
 oracle_recall: 0.70       # (a) overall recall
 oracle_precision: 0.70    # (a) overall precision
 # Merge rule: (a) recall and precision both met, or (b) precision at N and $ recall both met.
+
+# Demo-ready gate (suite simulator, row DEMO_READY), set before the U5-3.4 run. Missing it blocks "demo-ready", not the merge.
+uplift_capture_min: 0.40      # (engine - current) / (oracle - current)
+revenue_vs_current_min: 0.0   # aggregate engine revenue change vs current must be at least this
+events_losing_max: 0.15       # share of events where the engine loses revenue vs current
