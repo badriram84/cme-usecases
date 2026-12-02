@@ -99,6 +99,7 @@ tables:
       status:
         confirmed: Confirmed
         pending: TBC
+        released: Released
     extra_columns:
       Notes: exported by legacy tool
   holds:

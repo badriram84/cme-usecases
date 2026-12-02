@@ -107,7 +107,7 @@ def test_every_planted_code_is_present_and_truth_files_written(written):
     pr = pd.read_csv(truth / "pricing_planted.csv")
     assert list(pr.columns) == ["event_id", "section", "planted", "magnitude_pct"] and set(pr["planted"]) == {"over", "under"}
     pairs = sum(len(set(ds.seat_maps[c]["section"])) for c in ds.tables["events"]["configuration_id"])
-    assert 0.05 <= len(pr) / pairs <= 0.11                                    # about 8% of event x section pairs
+    assert 0.05 <= len(pr) / pairs <= 0.20                      # about 8% of event x section pairs, plus the guardrail scenarios (many on the small season)
 
 
 def test_planted_pricing_behaves_as_planted(written):

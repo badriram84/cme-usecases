@@ -21,3 +21,6 @@ ai:
 # Targets for the forecast suite: event-level MAPE of final sell-through at each days-out point (fractions).
 targets:
   mape_event: {30: 0.10, 14: 0.06, 7: 0.04}
+
+mlflow:
+  experiment: cme_uc5_forecast_backtest   # workspace experiment under the running user's folder; one run per forecast method

@@ -80,11 +80,39 @@ def run_ai(spark, catalog, schema, warehouse_id, w, cfg, days, by_d, events) -> 
     return out
 
 
-def run(spark, catalog: str, schema: str, warehouse_id: str | None, workspace_client=None) -> dict:
+def log_mlflow(cfg: dict, workspace_client, backtests: dict, method: str, why: str, days_out: int) -> str:
+    """One MLflow experiment in the workspace, one run per forecast method, so the method choice can be shown in the demo.
+    Never fails the job: returns a short status line."""
+    try:
+        import mlflow
+        w = workspace_client
+        if w is None:
+            from databricks.sdk import WorkspaceClient
+            w = WorkspaceClient()
+        mlflow.set_tracking_uri("databricks")
+        path = f"/Users/{w.current_user.me().user_name}/{cfg['mlflow']['experiment']}"
+        mlflow.set_experiment(path)
+        for name, bt in backtests.items():
+            if not bt:
+                continue
+            with mlflow.start_run(run_name=name):
+                mlflow.log_params({"method": name, "chosen": name == method, "decision_days_out": days_out,
+                                   "backtest_days_out": ",".join(str(d) for d in sorted(bt, reverse=True))})
+                for d, v in bt.items():
+                    mlflow.log_metrics({f"mape_{d}d": float(v["mape"]), f"coverage_p80_{d}d": float(v["coverage_p80"]),
+                                        f"events_{d}d": float(v["n"])})
+                mlflow.set_tag("choice_reason", why)
+        return f"MLflow experiment {path}"
+    except Exception as e:  # tracking is a convenience, not part of the forecast
+        return f"MLflow not logged: {str(e)[:200]}"
+
+
+def run(spark, catalog: str, schema: str, warehouse_id: str | None, workspace_client=None, days_out: int | None = None) -> dict:
     t0 = time.time()
     fq = f"{catalog}.{schema}"
     cfg = cmp_mod.load_forecast_config()
-    days = sorted(set(cfg["backtest_days_out"]) | {cfg["decision_days_out"]})
+    decision = int(days_out if days_out is not None else cfg["decision_days_out"])
+    days = sorted(set(cfg["backtest_days_out"]) | {decision})
     vals = sql_values(catalog, schema, grid=", ".join(str(g) for g in cfg["grid"]))
     for f in ("10_sales_pace.sql", "20_sales_daily.sql"):
         for stmt in load_statements(SQL / f, vals):
@@ -113,7 +141,7 @@ def run(spark, catalog: str, schema: str, warehouse_id: str | None, workspace_cl
     method, why = choose_method(cfg, ai_bt, cmp_bt)
     print(f"METHOD USED: {method} ({why})")
     cells = ai_cells if method == ai_mod.METHOD else cmp_cells
-    final = pd.concat([cells[d] for d in cfg["backtest_days_out"]], ignore_index=True)[STAGE_COLS]
+    final = pd.concat([cells[d] for d in days], ignore_index=True)[STAGE_COLS]
     reader.to_spark_df(spark, final, STAGE_DDL).createOrReplaceTempView("stg_forecast")
     for stmt in load_statements(SQL / "40_write_forecast.sql", vals):
         spark.sql(stmt)
@@ -128,6 +156,7 @@ def run(spark, catalog: str, schema: str, warehouse_id: str | None, workspace_cl
                        METHOD_DDL).createOrReplaceTempView("stg_methods")
     spark.sql(f"INSERT INTO {fq}.eval_results SELECT current_timestamp(), suite, code, planted, found, found, NULL, NULL, true, "
               f"CAST(metric_value AS DECIMAL(18,6)), detail FROM stg_methods")
+    print(log_mlflow(cfg, workspace_client, {"comparables_pace_curve": cmp_bt, "ai_forecast": ai_bt}, method, why, decision))
     n = spark.sql(f"SELECT COUNT(*) AS n FROM {fq}.gold_sellthrough_forecast").collect()[0]["n"]
     print(f"gold_sellthrough_forecast: {n} rows, method {method}; done in {time.time() - t0:.0f}s")
     return {"method": method, "comparables": cmp_bt, "ai": ai_bt, "rows": n}
@@ -138,9 +167,10 @@ def main() -> None:
     p.add_argument("--catalog", required=True)
     p.add_argument("--schema", required=True)
     p.add_argument("--warehouse-id", default=None)
+    p.add_argument("--days-out", type=int, default=None, help="decision day, days before each event (default: forecast.yaml decision_days_out)")
     a = p.parse_args()
     from pyspark.sql import SparkSession
-    run(SparkSession.builder.getOrCreate(), a.catalog, a.schema, a.warehouse_id)
+    run(SparkSession.builder.getOrCreate(), a.catalog, a.schema, a.warehouse_id, days_out=a.days_out)
 
 
 if __name__ == "__main__":

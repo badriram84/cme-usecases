@@ -28,7 +28,7 @@ Source: the ticketing system. One row per seat per event.
 Source: the production team. A range of seats taken off sale because they cannot be sold.
 - `event_id`, `section`, `row`, `seat_from`, `seat_to` - which seats.
 - `reason` - `camera`, `stage`, `sound`, `sightline` or `other`.
-- `status` - `confirmed` or `pending`.
+- `status` - `confirmed`, `pending`, or `released` (a newer kill sheet reverses an earlier kill of the same seats; the seats are not killed).
 
 ## holds
 Source: the promoter / venue. Seats set aside for someone.

@@ -8,6 +8,9 @@ Suites:
   waterfall        every event's waterfall adds up exactly.
   forecast         event-level MAPE of final sell-through at 30, 14 and 7 days out (generated season treated as played), the
                    method that produced gold_sellthrough_forecast, and how often the cautious (p80) forecast was reached.
+  guardrails       truth/guardrail_planted: each guardrail (step_cap, jurisdiction_cap, deal_floor, ada_parity) must fire where it was
+                   planted (recall) and every firing must be explained by the limit actually binding (precision). Firings on other
+                   events are natural clamps and are counted in the detail. Target 100%.
   pricing          sections planted over-priced should get a decrease, under-priced an increase (config/uc5/pricing_targets).
 If a check misses, the check is fixed; the truth is never changed.
 """
@@ -24,6 +27,7 @@ sys.path.insert(0, str(SRC))
 
 from core.eval import score as core_score  # noqa: E402
 from core.sqlrun import load_statements  # noqa: E402
+from uc5_venue_studio.configs import load_guardrails  # noqa: E402
 from uc5_venue_studio.forecast.comparables import load_forecast_config  # noqa: E402
 from uc5_venue_studio.manifest.checks import CODES, check_event, load_check_config  # noqa: E402
 from uc5_venue_studio.manifest.inputs import KEYS, TICKET_COLS, event_inputs, score_issues, seat_maps  # noqa: E402
@@ -149,7 +153,49 @@ def pricing_rows(signals: pd.DataFrame, truth: pd.DataFrame, targets: dict) -> l
     return out
 
 
-def run(spark, catalog: str, schema: str, volume: str) -> bool:
+def guardrail_rows(sig: pd.DataFrame, rec: pd.DataFrame, truth: pd.DataFrame, step_pct: float) -> list[tuple]:
+    """sig: section signals (event_id, section, reason_codes, raw_change_pct, change_pct). rec: level recommendations (event_id,
+    price_level, reason_codes, current_face, recommended_face, floor). truth: guardrail, event_id, section, price_level."""
+    has = lambda df, code: df[df["reason_codes"].fillna("").str.split(",").map(lambda c: code in c)]  # noqa: E731
+    fired = {"step_cap": has(sig, "GUARDRAIL_CAPPED"), "jurisdiction_cap": has(sig, "JURISDICTION_CAP"),
+             "deal_floor": has(rec, "DEAL_FLOOR"), "ada_parity": has(rec, "ADA_PARITY")}
+    explained = {
+        "step_cap": lambda d: (d["raw_change_pct"].abs() > step_pct + 1e-6) & (d["change_pct"].abs() <= step_pct + 1e-6),
+        "jurisdiction_cap": lambda d: (d["raw_change_pct"] > d["change_pct"] + 1e-6) & (d["change_pct"] > 0),
+        "deal_floor": lambda d: (d["recommended_face"] - d["floor"]).abs() < 0.011,
+        "ada_parity": lambda d: d["recommended_face"] <= d["current_face"] * (1 + step_pct / 100) + 0.011,
+    }
+    keys = {"step_cap": ["event_id", "section"], "jurisdiction_cap": ["event_id", "section"],
+            "deal_floor": ["event_id"], "ada_parity": ["event_id"]}
+    out = []
+    for g in ("step_cap", "jurisdiction_cap", "deal_floor", "ada_parity"):
+        t = truth[truth["guardrail"] == g]
+        f = fired[g]
+        k = keys[g]
+        f_keys = f[k].drop_duplicates()
+        if g in ("step_cap", "jurisdiction_cap"):
+            # a scenario is one event with two planted sections: it fired if the guardrail clipped either of them
+            t_keys = t[["event_id"]].drop_duplicates()
+            hit = t_keys.merge(f_keys[["event_id"]].drop_duplicates(), on="event_id")
+            k = ["event_id"]
+            natural_keys = f_keys[["event_id"]].drop_duplicates()
+        else:
+            t_keys = t[k].drop_duplicates()
+            hit = t_keys.merge(f_keys, on=k)
+            natural_keys = f_keys
+        ok = int(explained[g](f).sum()) if len(f) else 0
+        natural = len(natural_keys) - len(hit)
+        rec_ = len(hit) / len(t_keys) if len(t_keys) else None
+        prec = ok / len(f) if len(f) else None
+        met = (rec_ is not None and rec_ >= 1.0) and (prec is None or prec >= 1.0)
+        unit = "scenarios (events)" if g in ("step_cap", "jurisdiction_cap") else "scenarios"
+        out.append(_row("guardrails", g, len(t_keys), len(natural_keys), len(hit), rec_, prec, met, None,
+                        f"fired where planted {len(hit)} of {len(t_keys)} {unit}; {len(f)} firings, {ok} explained by the limit binding; "
+                        f"{natural} firings on unplanted {'/'.join(k)} (natural clamps, not errors)"))
+    return out
+
+
+def run(spark, catalog: str, schema: str, volume: str, days_out: int | None = None) -> bool:
     fq = f"{catalog}.{schema}"
     values = {"catalog": catalog, "schema": schema}
     mcfg, fcfg = load_check_config(), load_forecast_config()
@@ -170,15 +216,22 @@ def run(spark, catalog: str, schema: str, volume: str) -> bool:
     method = q(f"SELECT MAX(method) AS m FROM {fq}.gold_sellthrough_forecast")["m"].iloc[0]
     events = q(f"SELECT event_id, event_date FROM {fq}.silver_events")
     rows += forecast_rows(fc[fc["days_out"] > 0], actual, events, fcfg, method)
-    signals = q(f"SELECT event_id, section, direction FROM {fq}.gold_price_section_signal")
+    d = int(days_out if days_out is not None else fcfg["decision_days_out"])
+    signals = q(f"SELECT event_id, section, direction, reason_codes, CAST(raw_change_pct AS DOUBLE) AS raw_change_pct, "
+                f"CAST(change_pct AS DOUBLE) AS change_pct FROM {fq}.gold_price_section_signal WHERE days_out = {d}")
     ptruth = q(f"SELECT event_id, section, planted FROM {fq}.truth_pricing_planted")
     rows += pricing_rows(signals, ptruth, ptargets)
+    rec = q(f"SELECT event_id, price_level, reason_codes, CAST(current_face AS DOUBLE) AS current_face, "
+            f"CAST(recommended_face AS DOUBLE) AS recommended_face, CAST(`floor` AS DOUBLE) AS `floor` "
+            f"FROM {fq}.gold_price_recommendation WHERE days_out = {d}")
+    gtruth = q(f"SELECT event_id, guardrail, section, price_level FROM {fq}.truth_guardrail_planted")
+    rows += guardrail_rows(signals, rec, gtruth, load_guardrails()["max_step_pct"])
     spark.createDataFrame(rows, STAGE_DDL).createOrReplaceTempView("stg_eval")
     for stmt in load_statements(SCORE_SQL / "10_write_eval.sql", values):
         spark.sql(stmt)
     shown = q(f"SELECT suite, code, planted, found, true_positives, recall, precision, metric_value, target_met, detail "
               f"FROM {fq}.eval_results e WHERE run_ts = (SELECT MAX(run_ts) FROM {fq}.eval_results x WHERE x.suite = e.suite) "
-              f"AND suite IN ('manifest_checks', 'waterfall', 'forecast', 'pricing', 'forecast_methods') "
+              f"AND suite IN ('manifest_checks', 'waterfall', 'forecast', 'pricing', 'guardrails', 'forecast_methods') "
               f"ORDER BY suite, CASE WHEN code LIKE '%ALL' THEN 99 ELSE 0 END, length(code), code")
     pd.set_option("display.width", 250, "display.max_colwidth", 70)
     print(shown.drop(columns="detail").to_string(index=False))
@@ -194,9 +247,10 @@ def main() -> None:
     p.add_argument("--catalog", required=True)
     p.add_argument("--schema", required=True)
     p.add_argument("--volume", default="raw")
+    p.add_argument("--days-out", type=int, default=None, help="decision day to score (default: forecast.yaml decision_days_out)")
     a = p.parse_args()
     from pyspark.sql import SparkSession
-    if not run(SparkSession.builder.getOrCreate(), a.catalog, a.schema, a.volume):
+    if not run(SparkSession.builder.getOrCreate(), a.catalog, a.schema, a.volume, a.days_out):
         raise SystemExit(1)  # job shows as failed when targets are missed
 
 

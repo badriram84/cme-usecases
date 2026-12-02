@@ -19,6 +19,7 @@ value_maps:
   status:
     Confirmed: confirmed
     TBC: pending
+    Released: released
 casts:
   seat_from: int
   seat_to: int

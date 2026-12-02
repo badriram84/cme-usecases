@@ -22,6 +22,7 @@ from uc5_venue_studio.gen.writer import SMALL_TABLES, TEMPLATES, generate, inges
 SQL_DIR = SRC.parent / "sql" / "uc5" / "load"
 TRUTH_ERR_DDL = "event_id STRING, check_code STRING, section STRING, `row` STRING, seat STRING, description STRING"
 TRUTH_DECOY_DDL = "event_id STRING, decoy_type STRING, check_code STRING, section STRING, `row` STRING, seat STRING, description STRING"
+TRUTH_GUARD_DDL = "event_id STRING, guardrail STRING, section STRING, price_level DOUBLE, description STRING"
 TRUTH_PRICE_DDL = "event_id STRING, section STRING, planted STRING, magnitude_pct DOUBLE"
 SILVER = {"events": "silver_events", "seats": "silver_seats", "deal_sheet": "silver_deal_sheet",
           "kill_sheet": "silver_kill_sheet", "holds": "silver_holds", "resale_snapshots": "silver_resale_snapshots",
@@ -43,6 +44,8 @@ def run(spark, catalog: str, schema: str, out: str, scale: str, config=None, har
         .createOrReplaceTempView("stg_truth_manifest_errors")
     reader.to_spark_df(spark, ds.decoys.astype(str).replace({"nan": None}), TRUTH_DECOY_DDL) \
         .createOrReplaceTempView("stg_truth_decoys")
+    reader.to_spark_df(spark, ds.guardrails.assign(section=ds.guardrails["section"].fillna("")), TRUTH_GUARD_DDL) \
+        .createOrReplaceTempView("stg_truth_guardrail")
     reader.to_spark_df(spark, ds.pricing_truth, TRUTH_PRICE_DDL).createOrReplaceTempView("stg_truth_pricing")
     values = {"catalog": catalog, "schema": schema, "source_dir": out.rstrip("/")}
     for f in ("20_load_silver.sql", "30_load_big.sql"):
@@ -54,7 +57,7 @@ def run(spark, catalog: str, schema: str, out: str, scale: str, config=None, har
         print(f"{catalog}.{schema}.{silver}: {counts[silver]} rows (written {ds.stats['rows'][table]})")
         if counts[silver] != ds.stats["rows"][table]:
             bad.append(silver)
-    for t in ("truth_manifest_errors", "truth_decoys", "truth_pricing_planted"):
+    for t in ("truth_manifest_errors", "truth_decoys", "truth_pricing_planted", "truth_guardrail_planted"):
         counts[t] = spark.sql(f"SELECT COUNT(*) AS n FROM {catalog}.{schema}.{t}").collect()[0]["n"]
         print(f"{catalog}.{schema}.{t}: {counts[t]} rows")
     if bad:

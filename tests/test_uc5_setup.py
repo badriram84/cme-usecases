@@ -104,7 +104,7 @@ def test_template_allowed_values():
     assert allowed[("ticketer_export", "status")] == ["available", "sold", "held", "killed", "ops"]
     assert allowed[("ticketer_export", "channel")] == ["primary", "season", "group"]
     assert allowed[("kill_sheet", "reason")] == ["camera", "stage", "sound", "sightline", "other"]
-    assert allowed[("kill_sheet", "status")] == ["confirmed", "pending"]
+    assert allowed[("kill_sheet", "status")] == ["confirmed", "pending", "released"]
     assert allowed[("holds", "party")] == ["artist", "promoter", "sponsor", "team", "venue"]
     assert allowed[("events", "category")] == ["concert", "basketball", "hockey", "family"]
 
@@ -204,7 +204,7 @@ def test_setup_job_with_fake_spark():
     sp = Fake()
     assert setup.run(sp, "workspace", "cme_uc5") == ["silver_seats"]
     sqls = [x[1] for x in sp.log if x[0] == "sql"]
-    assert len([s for s in sqls if s.startswith("CREATE TABLE") and "_ddl_applied" not in s]) == 21
+    assert len([s for s in sqls if s.startswith("CREATE TABLE") and "_ddl_applied" not in s]) == 22
     assert any("ADD CONSTRAINT" in s for s in sqls) and any(s.startswith("INSERT OVERWRITE") for s in sqls)
-    assert ("view", "stg_jurisdictions", 5) in sp.log
+    assert ("view", "stg_jurisdictions", 6) in sp.log
     assert not any("${" in s for s in sqls) and all("workspace.cme_uc5." in s for s in sqls if s.startswith("CREATE"))

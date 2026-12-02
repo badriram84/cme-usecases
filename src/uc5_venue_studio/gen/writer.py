@@ -113,6 +113,8 @@ def generate(cfg: dict, out, keep_ticketer: bool = False, limit_events: int | No
     ds.pricing_truth.to_csv(truth / "pricing_planted.csv", index=False)
     ds.manifest_errors.to_csv(truth / "manifest_errors.csv", index=False)
     ds.decoys.to_csv(truth / "decoys.csv", index=False)
+    ds.guardrails.to_csv(truth / "guardrail_planted.csv", index=False)
+    ds.context.to_csv(truth / "event_context.csv", index=False)
     ds.stats["ticketer_bytes"] = sink.bytes
     ds.stats["messy_ticketer_files"] = sink.n
     return ds

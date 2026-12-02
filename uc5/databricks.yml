@@ -36,6 +36,9 @@ variables:
   hard_mode:
     description: "UC5 synthetic data with decoys and messiness: true, false, or config (the flag in config/uc5/gen.yaml)"
     default: "true"
+  days_out:
+    description: "Decision day for uc5_forecast, uc5_price and uc5_allot: days before each event (override per run with --params days_out=30)"
+    default: "14"
   llm_small:
     description: Small LLM serving endpoint
     default: databricks-gpt-oss-20b

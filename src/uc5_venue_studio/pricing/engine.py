@@ -3,9 +3,10 @@ guardrails. Plain Python, no LLM; every row carries reason codes so the explaine
 
 Section signal (one per event x section, as of N days before the event):
   seat value    weighted mean of the seats' view and distance scores (0..1)
-  pace ratio    sold fraction so far / what sections of similar value are selling (robust line through the event's sections)
-  resale ratio  average resale ask / average face price
-  score         pace_weight*ln(pace)/pace_scale + resale_weight*ln(resale)/resale_scale
+  pace ratio    sold fraction so far / what sections of similar value and bowl are selling (robust line through the event's sections)
+  resale ratio  average resale ask / average face price, taken against the event's median section (a hot or cold event moves
+                every section; only a section that stands out from its peers says its own price is off)
+  score         weighted sum of the pace z and the resale z over its own spread (in robust sigmas of the event's sections)
                 negative = priced too high (decrease), positive = priced too low (increase), |score| >= threshold to act
 Level recommendation (one per event x price level, up to max_levels):
   target = seats-weighted section changes + pace against similar events + weekday adjustment, then the guardrails:
@@ -92,61 +93,94 @@ def merge_levels(faces: dict[int, float], seats: dict[int, int], max_levels: int
 
 
 # --------------------------------------------------------------------------- section signals
-def _robust_line(x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    """Expected y for each x from a line fitted twice, the second time without the points far from the first fit."""
-    keep = np.ones(len(x), bool)
-    coef = np.polyfit(x, y, 1) if len(x) >= 3 else np.array([0.0, float(np.mean(y)) if len(y) else 0.0])
-    for _ in range(2):
-        if keep.sum() < 3:
+def _robust_fit(X: np.ndarray, y: np.ndarray, keep_limit: float = 2.5) -> np.ndarray:
+    """Residuals of y on the columns of X (a constant is added), fitted three times, each time without the points far from the
+    previous fit (more than keep_limit robust sigmas), so the planted or accidental outliers do not pull the baseline."""
+    cols = [np.ones(len(y))] + [X[:, j] for j in range(X.shape[1]) if np.ptp(X[:, j]) > 1e-9]
+    A = np.column_stack(cols)
+    keep = np.ones(len(y), bool)
+    resid = y - np.mean(y)
+    for _ in range(3):
+        if keep.sum() < A.shape[1] + 2:
             break
-        coef = np.polyfit(x[keep], y[keep], 1)
-        r = y - np.polyval(coef, x)
-        mad = np.median(np.abs(r[keep] - np.median(r[keep]))) or 1e-6
-        keep = np.abs(r) <= 2.5 * 1.4826 * mad
-    return np.polyval(coef, x)
+        coef = np.linalg.lstsq(A[keep], y[keep], rcond=None)[0]
+        resid = y - A @ coef
+        sd = 1.4826 * np.median(np.abs(resid[keep] - np.median(resid[keep]))) or 1e-6
+        keep = np.abs(resid) <= keep_limit * sd
+    return resid
+
+
+def _robust_sigma(r: np.ndarray, floor: float) -> float:
+    r = r[np.isfinite(r)]
+    return max(1.4826 * float(np.median(np.abs(r - np.median(r)))) if len(r) else 0.0, floor)
 
 
 def section_signals(sec: pd.DataFrame, cfg: dict, guard: dict, weekday_max: int = 3) -> pd.DataFrame:
     """sec: event_id, section, event_date, seats, sold, seat_value, resale_ratio. Adds pace_ratio, score, direction,
-    change_pct, reason_codes."""
+    change_pct, reason_codes. Maths, per event (all inputs are in the data; nothing here knows the planted truth):
+      pace      logit of the sold share, against seat value, the bowl (the section's first character: lower / upper / floor)
+                and today's average face price, robust fit; the residual in units of the event's own robust spread = pace z
+      resale    ln(resale ratio / the event's median section), in units of the event's own robust spread = resale z
+      score     weighted sum of the two z values divided by its own spread (so it is in robust sigmas); |score| >= threshold
+                acts (negative = priced too high)."""
     s = cfg["signal"]
     parts = []
     for eid, g in sec.groupby("event_id", sort=False):
         g = g.copy()
         seats = g["seats"].to_numpy(float)
-        frac = np.where(seats > 0, g["sold"].to_numpy(float) / np.maximum(seats, 1), 0.0)
-        exp = np.clip(_robust_line(g["seat_value"].to_numpy(float), frac), 0.02, None)
-        g["pace_ratio"] = (frac + 0.02) / (exp + 0.02)
-        lp = np.log(g["pace_ratio"].to_numpy(float))
+        sold = g["sold"].to_numpy(float)
+        frac = np.where(seats > 0, sold / np.maximum(seats, 1), 0.0)
+        y = np.log(np.clip((sold + 0.5) / (seats + 1.0), 0.01, 0.995)) - np.log(1 - np.clip((sold + 0.5) / (seats + 1.0), 0.01, 0.995))
+        bowl = g["section"].astype(str).str[0]
+        face = np.log(np.maximum(g["avg_face"].to_numpy(float), 1e-6)) if "avg_face" in g.columns else np.zeros(len(g))
+        X = np.column_stack([g["seat_value"].to_numpy(float), (bowl == "2").to_numpy(float), (bowl == "F").to_numpy(float), face])
+        resid = _robust_fit(X, y)
+        z_pace = resid / _robust_sigma(resid, s["sigma_floor_pace"])
+        expect = 1 / (1 + np.exp(-(y - resid)))
+        g["pace_ratio"] = (frac + 0.02) / (expect + 0.02)
         rr = g["resale_ratio"].to_numpy(float)
-        lr = np.log(np.where(rr > 0, rr, np.nan))
+        med = np.nanmedian(rr) if np.isfinite(rr).any() else np.nan
+        rel = rr / med if med and med > 0 else rr
+        lr = np.log(np.where(rel > 0, rel, np.nan))
+        z_res = (lr - np.nanmedian(lr)) / _robust_sigma(lr, s["sigma_floor_resale"]) if np.isfinite(lr).any() else lr
         pw, rw = s["pace_weight"], s["resale_weight"]
         has_r = ~np.isnan(lr)
-        score = np.where(has_r, (pw * lp / s["pace_scale"] + rw * np.nan_to_num(lr) / s["resale_scale"]) / (pw + rw),
-                         lp / s["pace_scale"])
-        score = np.where(g["sold"].to_numpy() >= s["min_seats_sold"], score, 0.0)
+        rho = 0.0
+        if has_r.sum() >= 8:      # the two z values move together a little (both follow sell-through); scale the sum by its own spread
+            rho = float(np.clip(pd.Series(z_pace[has_r]).rank().corr(pd.Series(z_res[has_r]).rank()), 0.0, 0.9))
+        score = np.where(has_r, (pw * z_pace + rw * np.nan_to_num(z_res)) / np.sqrt(pw ** 2 + rw ** 2 + 2 * pw * rw * rho), z_pace)
+        score = np.where(sold >= s["min_seats_sold"], score, 0.0)
         g["score"] = score
         g["direction"] = np.where(score <= -s["threshold"], "decrease", np.where(score >= s["threshold"], "increase", "none"))
         step = guard["max_step_pct"]
         raw = np.where(g["direction"] != "none", s["step_per_point_pct"] * score, 0.0)
-        g["change_pct"] = np.clip(raw, -step, step)
+        g["raw_change_pct"] = raw
+        change = np.clip(raw, -step, step)
+        cap = g["markup_cap_pct"].to_numpy(float) if "markup_cap_pct" in g.columns else np.full(len(g), np.nan)
+        cap_hit = (change > 0) & ~np.isnan(cap) & (change > cap + 1e-9)       # jurisdiction markup cap on an increase
+        g["change_pct"] = np.where(cap_hit, cap, change)
+        if "avg_face" in g.columns:
+            g["current_face"] = g["avg_face"]
+            g["recommended_face"] = g["avg_face"] * (1 + g["change_pct"] / 100.0)
         weekday = pd.Timestamp(g["event_date"].iloc[0]).weekday() <= weekday_max
         codes = []
         for i in range(len(g)):
             c = []
-            if g["sold"].iloc[i] >= s["min_seats_sold"]:
-                if g["pace_ratio"].iloc[i] < 1 - s["pace_tol"]:
+            if sold[i] >= s["min_seats_sold"]:
+                if z_pace[i] <= -s["reason_z"]:
                     c.append("PACE_BEHIND")
-                elif g["pace_ratio"].iloc[i] > 1 + s["pace_tol"]:
+                elif z_pace[i] >= s["reason_z"]:
                     c.append("PACE_AHEAD")
-                if has_r[i] and rr[i] < 1 - s["resale_tol"]:
-                    c.append("RESALE_BELOW_FACE")
-                elif has_r[i] and rr[i] > 1 + s["resale_tol"]:
-                    c.append("RESALE_ABOVE_FACE")
+                if has_r[i] and z_res[i] <= -s["reason_z"]:
+                    c.append("RESALE_BELOW_PEERS")
+                elif has_r[i] and z_res[i] >= s["reason_z"]:
+                    c.append("RESALE_ABOVE_PEERS")
             if weekday:
                 c.append("WEEKDAY")
             if g["direction"].iloc[i] != "none" and abs(raw[i]) > step:
                 c.append("GUARDRAIL_CAPPED")
+            if cap_hit[i]:
+                c.append("JURISDICTION_CAP")
             codes.append(",".join(c) if c else "NO_SIGNAL")
         g["reason_codes"] = codes
         parts.append(g)
@@ -229,7 +263,7 @@ def level_recommendations(cells: pd.DataFrame, sec: pd.DataFrame, pace: pd.DataF
             fixed, lowered = enforce_parity({k: v["price"] for k, v in recs.items()})
             for k in lowered:
                 recs[k]["price"] = fixed[k]
-                recs[k]["reasons"] += ["GUARDRAIL_CAPPED", "ADA_PARITY"]
+                recs[k]["reasons"] += ["ADA_PARITY"]
         for k, v in sorted(recs.items()):
             face = round(v["price"] + 1e-9, 2)
             reasons = list(dict.fromkeys(v["reasons"]))

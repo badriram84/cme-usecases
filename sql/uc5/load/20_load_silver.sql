@@ -45,3 +45,7 @@ INSERT OVERWRITE ${catalog}.${schema}.truth_decoys
 SELECT event_id, decoy_type, check_code, COALESCE(section, '') AS section, COALESCE(`row`, '') AS `row`,
        COALESCE(seat, '') AS seat, description
 FROM stg_truth_decoys;
+
+INSERT OVERWRITE ${catalog}.${schema}.truth_guardrail_planted
+SELECT event_id, guardrail, COALESCE(section, '') AS section, CAST(price_level AS BIGINT), description
+FROM stg_truth_guardrail;

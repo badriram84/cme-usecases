@@ -135,7 +135,7 @@ def test_operational_seats_per_event_and_waterfall_line(season):
 def test_hard_mode_writes_decoys_and_none_are_flagged(season):
     ds, out, results = season
     decoys = ds.decoys
-    assert set(decoys["decoy_type"]) == {"aisle_pair", "release_on_event_day", "pending_then_confirmed", "within_tolerance",
+    assert set(decoys["decoy_type"]) == {"aisle_pair", "release_on_event_day", "unkill", "within_tolerance",
                                          "same_seat_number"}
     assert (out.parent / "truth" / "decoys.csv").exists()
     fp = score_job.decoy_false_positives(_found(results), decoys, ds.manifest_errors)
@@ -250,10 +250,12 @@ def test_price_signals_find_planted_pricing(season, pace):
     sig = price.section_signals(sec, price.load_pricing_config(), G, 3)
     t = yaml.safe_load((ROOT / "config/uc5/pricing_targets.yaml").read_text(encoding="utf-8"))
     rows = {r[1]: r for r in score_job.pricing_rows(sig, ds.pricing_truth, t)}
-    assert rows["ALL"][5] >= t["recall"] and rows["ALL"][6] >= t["precision"]
-    assert rows["over"][5] >= t["recall"] and rows["under"][5] >= t["recall"]
+    # the planted gaps sit in noise now (confounders, section noise): the floor targets are scored on the full season by
+    # uc5_score; on this small season the engine only has to be clearly better than chance (8% of sections are planted)
+    assert rows["ALL"][5] >= 0.30 and rows["ALL"][6] >= 0.40, rows["ALL"]
+    assert rows["over"][5] >= 0.30 and rows["under"][5] >= 0.20
     dec = sig[sig["direction"] == "decrease"]
-    assert (dec["change_pct"] < 0).all() and dec["reason_codes"].str.contains("RESALE_BELOW_FACE|PACE_BEHIND").all()
+    assert (dec["change_pct"] < 0).all() and dec["reason_codes"].str.contains("RESALE_BELOW_PEERS|PACE_BEHIND").all()
 
 
 # --------------------------------------------------------------------------- forecast
@@ -342,21 +344,36 @@ def test_allotment_partner_floor_never_below_deal_minimum_and_jurisdiction_cap()
     assert len(p) and all(r.floor_price >= mins[r.section] for r in p.itertuples())
 
 
-def test_allotment_release_holds_has_a_date_and_accessible_seats_stay_locked():
+def test_allotment_release_holds_on_their_own_date_and_accessible_seats_stay_locked():
     r = allot.decide(_sec(held_seats=60, forecast_p50=100, forecast_p80=90), A, 14)
-    assert r["action"] == "release_holds" and r["by_date"] == date(2027, 6, 16) + pd.Timedelta(days=0).to_pytimedelta() + \
-        pd.Timedelta(days=A["release_notice_days"]).to_pytimedelta()
+    assert r["action"] == "release_holds" and r["by_date"] == date(2027, 6, 16) + pd.Timedelta(days=A["release_notice_days"]).to_pytimedelta()
     assert r["qty"] <= 60 and "ADA_LOCKED" in r["reason_codes"]
     assert r["qty"] <= r["seats_left"]                         # counts never include the locked accessible seats
     assert "ADA_LOCKED" not in allot.decide(_sec(ada_seats=0, forecast_p50=100, forecast_p80=90), A, 14)["reason_codes"]
+    later = allot.decide(_sec(held_seats=60, forecast_p50=100, forecast_p80=90, first_release=date(2027, 6, 21)), A, 14)
+    assert later["by_date"] == date(2027, 6, 21)               # the hold's own release date
+    past = allot.decide(_sec(held_seats=60, forecast_p50=100, forecast_p80=90, first_release=date(2027, 6, 1)), A, 14)
+    assert past["by_date"] == date(2027, 6, 16)                # never before the decision day
 
 
-def test_allotment_rescale_needs_a_decrease_signal():
-    r = allot.decide(_sec(forecast_p50=150, forecast_p80=110, direction="decrease"), A, 14)
-    assert r["action"] == "rescale" and "PRICE_SIGNAL_DECREASE" in r["reason_codes"]
-    assert allot.decide(_sec(forecast_p50=150, forecast_p80=110), A, 14)["action"] == "hold"
-    few = allot.decide(_sec(held_seats=10, forecast_p50=100, forecast_p80=90), A, 14)   # holds cover too little of the unsold seats
-    assert few["action"] == "allot_partner"
+def test_allotment_order_rescale_then_release_then_partner():
+    cut = allot.decide(_sec(held_seats=60, forecast_p50=100, forecast_p80=90, direction="decrease", change_pct=-6.0), A, 14)
+    assert cut["action"] == "rescale" and "WITHIN_GUARDRAILS" in cut["reason_codes"]       # a cut comes before holds and partners
+    blocked = allot.decide(_sec(forecast_p50=100, forecast_p80=90, direction="decrease", change_pct=0.0), A, 14)
+    assert blocked["action"] == "allot_partner"                # the guardrails left no cut, so the next remedy applies
+    rel = allot.decide(_sec(held_seats=60, forecast_p50=100, forecast_p80=90), A, 14)
+    assert rel["action"] == "release_holds"                    # holds come before partners
+    assert allot.decide(_sec(forecast_p50=170, forecast_p80=160), A, 14)["action"] == "hold"    # little unsold: nothing to do
+
+
+def test_allotment_partner_cap_and_window():
+    r = allot.decide(_sec(forecast_p50=100, forecast_p80=90), A, 30)     # 110 seats unsold even cautiously, 200 seats
+    assert r["action"] == "allot_partner"
+    assert r["qty"] == int(A["partner_cap_share"] * 200) and "PARTNER_CAPPED" in r["reason_codes"]       # at most 25% of the section
+    assert r["by_date"] == date(2027, 6, 30) - pd.Timedelta(days=A["partner_max_days_before"]).to_pytimedelta()
+    assert "PARTNER_WINDOW" in r["reason_codes"]               # 30 days out: not earlier than 10 days before the event
+    near = allot.decide(_sec(forecast_p50=100, forecast_p80=90), A, 7)
+    assert near["by_date"] == date(2027, 6, 23) and "PARTNER_WINDOW" not in near["reason_codes"]       # already inside the window
 
 
 def test_allotment_board_end_to_end_on_the_small_season(season, pace):
@@ -422,3 +439,117 @@ def test_bundles_are_separate_and_job_names_do_not_overlap():
         assert yaml.safe_load((ROOT / uc / "databricks.yml").read_text(encoding="utf-8"))["bundle"]["name"].startswith(f"cme_{uc}_")
     assert not names["uc1"] & names["uc5"]
     assert all(n.startswith("uc1_") for n in names["uc1"]) and all(n.startswith("uc5_") for n in names["uc5"])
+
+
+
+# --------------------------------------------------------------------------- realism (confounders, guardrail scenarios, unkill)
+def test_live_kills_drop_a_kill_that_a_newer_sheet_released():
+    from uc5_venue_studio.manifest.inputs import live_kills
+    k = pd.DataFrame([
+        {"section": "110", "row": "A", "seat_from": 1, "seat_to": 6, "reason": "camera", "status": "confirmed"},
+        {"section": "110", "row": "A", "seat_from": 1, "seat_to": 6, "reason": "camera", "status": "released"},
+        {"section": "110", "row": "B", "seat_from": 3, "seat_to": 4, "reason": "other", "status": "confirmed"},
+        {"section": "111", "row": "A", "seat_from": 1, "seat_to": 6, "reason": "other", "status": "pending"}])
+    got = live_kills(k)
+    assert list(zip(got["section"], got["row"], got["status"])) == [("110", "B", "confirmed"), ("111", "A", "pending")]
+    assert live_kills(k.iloc[[0, 2]]).shape[0] == 2          # no release row: untouched
+
+
+def test_unkill_decoy_is_in_the_truth_with_a_released_row_and_a_hold(season):
+    ds = season[0]
+    d = ds.decoys[ds.decoys["decoy_type"] == "unkill"]
+    assert len(d) >= 2 and (d["check_code"] == "M1").all()
+    kills = ds.tables["kill_sheet"]
+    assert "released" in set(kills["status"])
+    r = d.iloc[0]
+    k = kills[(kills["event_id"] == r["event_id"]) & (kills["section"] == r["section"]) & (kills["row"] == r["row"])]
+    assert {"confirmed", "released"} <= set(k["status"])
+
+
+def test_guardrail_scenarios_are_planted_and_section_gaps_are_in_the_pricing_truth(season):
+    ds = season[0]
+    g = ds.guardrails
+    assert set(g["guardrail"]) == {"step_cap", "jurisdiction_cap", "deal_floor", "ada_parity"}
+    pt = ds.pricing_truth.set_index(["event_id", "section"])
+    for r in g[g["guardrail"].isin(["step_cap", "jurisdiction_cap"])].itertuples():
+        assert (r.event_id, r.section) in pt.index
+    ev = ds.tables["events"].set_index("event_id")
+    assert (ev.loc[g[g["guardrail"] == "jurisdiction_cap"]["event_id"], "state"] == "NH").all()
+    assert g[g["guardrail"] == "deal_floor"]["price_level"].notna().all() and g[g["guardrail"] == "ada_parity"]["price_level"].notna().all()
+    for r in g[g["guardrail"] == "ada_parity"].itertuples():       # two neighbouring levels priced within a few percent
+        lp = ds.ticketer[r.event_id].groupby("price_level")["face_price"].first()
+        assert 0 < 1 - lp[r.price_level] / lp[r.price_level - 1] <= 0.031 and len(lp) <= 6
+
+
+def test_resale_follows_demand_not_the_planted_label(season, pace):
+    """Planted sections lean the right way, but the resale ratio overlaps with fair sections: it comes from the demand model."""
+    ds = season[0]
+    sec = section_inputs(ds, pace, 14)
+    m = sec.merge(ds.pricing_truth, on=["event_id", "section"], how="left")
+    m["rel"] = m["resale_ratio"] / m.groupby("event_id")["resale_ratio"].transform("median")
+    fair, over, under = m[m["planted"].isna()]["rel"], m[m["planted"] == "over"]["rel"], m[m["planted"] == "under"]["rel"]
+    assert over.median() < fair.median() < under.median()
+    assert (over > fair.quantile(0.25)).mean() > 0.15 and (under < fair.quantile(0.75)).mean() > 0.15     # overlap: noise matters
+
+
+def test_confounders_and_realistic_sell_through(season):
+    ds = season[0]
+    ctx = ds.context
+    assert set(ctx.columns) == {"event_id", "dow", "month", "team_form", "competing", "weather", "artist_tier", "demand_adj"}
+    assert ctx["demand_adj"].abs().max() > 0.3 and ctx["weather"].any()
+    cat = ds.tables["events"].set_index("event_id")["category"]
+    is_concert = cat.reindex(ctx["event_id"]).to_numpy() == "concert"
+    assert set(ctx[is_concert]["artist_tier"]) <= {"A", "B", "C"} and ctx[~is_concert]["artist_tier"].eq("").all()
+    seats = ds.tables["seats"][["seat_id", "section"]].drop_duplicates("seat_id")
+    rows = []
+    for eid, t in ds.ticketer.items():
+        sellable = t[t["status"].isin(["sold", "available"]) & ~t["is_accessible"] & ~t["is_companion"]].merge(seats, on="seat_id")
+        up = sellable["section"].astype(str).str.startswith("2")
+        sold = sellable["status"] == "sold"
+        rows.append((cat[eid], sold.mean(), sold[~up].mean(), sold[up].mean()))
+    df = pd.DataFrame(rows, columns=["cat", "all", "lower", "upper"])
+    assert 0.6 <= df["all"].mean() <= 0.95 and (df["lower"] > df["upper"]).mean() > 0.9        # upper bowl sells less
+    assert df["all"].min() < df["all"].mean() - 0.05                                            # a few soft events
+
+
+def test_section_step_cap_and_jurisdiction_cap_in_the_signal():
+    rng = np.random.default_rng(5)
+    n = 24
+    val = np.linspace(0.2, 0.9, n)
+    sold = (600 / (1 + np.exp(-(0.3 + 2.5 * (val - 0.5) + rng.normal(0, 0.12, n))))).astype(int)
+    sold[10] = 598                                           # one section far hotter than its value says
+    base = pd.DataFrame({"event_id": "E1", "section": [str(100 + i) for i in range(n)], "event_date": date(2027, 6, 30),
+                         "seats": np.full(n, 600), "sold": sold, "seat_value": val, "resale_ratio": 1.0 + 0.02 * rng.normal(size=n),
+                         "avg_face": 80.0, "markup_cap_pct": 20.0})
+    base.loc[10, "resale_ratio"] = 1.8
+    pcfg = price.load_pricing_config()
+    sig = price.section_signals(base, pcfg, G, 3).set_index("section")
+    assert sig.loc["110", "direction"] == "increase" and sig.loc["110", "raw_change_pct"] > G["max_step_pct"]
+    assert sig.loc["110", "change_pct"] == G["max_step_pct"] and "GUARDRAIL_CAPPED" in sig.loc["110", "reason_codes"]
+    assert sig.loc["110", "recommended_face"] == pytest.approx(80.0 * 1.10)
+    capped = price.section_signals(base.assign(markup_cap_pct=5.0), pcfg, G, 3).set_index("section")
+    assert capped.loc["110", "change_pct"] == 5.0 and "JURISDICTION_CAP" in capped.loc["110", "reason_codes"]
+    assert (capped["change_pct"].clip(lower=0) <= 5.0 + 1e-9).all()
+
+
+def test_guardrail_scoring_counts_fired_where_planted_and_natural_firings():
+    sig = pd.DataFrame({"event_id": ["E1", "E1", "E2"], "section": ["110", "111", "110"],
+                        "reason_codes": ["GUARDRAIL_CAPPED", "NO_SIGNAL", "GUARDRAIL_CAPPED,JURISDICTION_CAP"],
+                        "raw_change_pct": [14.0, 0.0, 12.0], "change_pct": [10.0, 0.0, 5.0]})
+    rec = pd.DataFrame({"event_id": ["E3"], "price_level": [6], "reason_codes": ["DEAL_FLOOR"], "current_face": [40.0],
+                        "recommended_face": [40.0], "floor": [40.0]})
+    truth = pd.DataFrame({"event_id": ["E1", "E2", "E3", "E4"], "guardrail": ["step_cap", "jurisdiction_cap", "deal_floor", "ada_parity"],
+                          "section": ["110", "110", "", ""], "price_level": [None, None, 6, 3]})
+    rows = {r[1]: r for r in score_job.guardrail_rows(sig, rec, truth, 10.0)}
+    assert rows["step_cap"][5] == 1.0 and rows["step_cap"][6] == 1.0     # one planted and hit, one more
+    assert rows["step_cap"][3] == 2 and "1 firings on unplanted" in rows["step_cap"][9]               # E2 clipped too: a natural clamp
+    assert rows["jurisdiction_cap"][7] and rows["deal_floor"][7]
+    assert rows["ada_parity"][5] == 0.0 and not rows["ada_parity"][7]                                 # planted, did not fire
+
+
+def test_forecast_mlflow_logging_never_fails_the_job():
+    from uc5_venue_studio.jobs.forecast import log_mlflow
+    cfg = cmp_mod.load_forecast_config()
+    msg = log_mlflow(cfg, object(), {"comparables_pace_curve": {30: {"mape": 0.03, "coverage_p80": 0.9, "n": 10}}, "ai_forecast": None},
+                     "comparables_pace_curve", "test", 14)
+    assert isinstance(msg, str) and msg.startswith("MLflow")
