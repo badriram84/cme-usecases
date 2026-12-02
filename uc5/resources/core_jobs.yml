@@ -1,0 +1,51 @@
+resources:
+  jobs:
+    uc5_core_reader_smoke:
+      name: uc5_core_reader_smoke
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+      tasks:
+        - task_key: reader_smoke
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/core/jobs/core_reader_smoke.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${var.schema}
+              - --volume
+              - raw
+
+    uc5_core_llm_smoke:
+      name: uc5_core_llm_smoke
+      max_concurrent_runs: 1
+      parameters:
+        - name: endpoint
+          default: ${var.llm_small}
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+              - databricks-sdk
+              - openai
+              - httpx
+      tasks:
+        - task_key: llm_smoke
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/core/jobs/core_llm_smoke.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${var.schema}
+              - --endpoint
+              - "{{job.parameters.endpoint}}"

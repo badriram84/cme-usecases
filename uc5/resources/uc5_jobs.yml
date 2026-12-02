@@ -13,12 +13,12 @@ resources:
         - task_key: setup
           environment_key: default
           spark_python_task:
-            python_file: ../src/uc5_venue_studio/jobs/setup.py
+            python_file: ../../src/uc5_venue_studio/jobs/setup.py
             parameters:
               - --catalog
               - ${var.catalog}
               - --schema
-              - ${var.uc5_schema}
+              - ${var.schema}
 
     uc5_lakebase_check:
       name: uc5_lakebase_check
@@ -35,12 +35,12 @@ resources:
         - task_key: check
           environment_key: default
           spark_python_task:
-            python_file: ../src/uc5_venue_studio/jobs/lakebase_check.py
+            python_file: ../../src/uc5_venue_studio/jobs/lakebase_check.py
             parameters:
               - --user
               - ${var.lakebase_user}
               - --as-of-date
-              - ${var.uc5_as_of_date}
+              - ${var.as_of_date}
 
     uc5_generate:
       name: uc5_generate
@@ -55,12 +55,12 @@ resources:
         - task_key: generate
           environment_key: default
           spark_python_task:
-            python_file: ../src/uc5_venue_studio/jobs/generate.py
+            python_file: ../../src/uc5_venue_studio/jobs/generate.py
             parameters:
               - --catalog
               - ${var.catalog}
               - --schema
-              - ${var.uc5_schema}
+              - ${var.schema}
               - --volume
               - raw
               - --scale
@@ -83,16 +83,16 @@ resources:
         - task_key: build
           environment_key: default
           spark_python_task:
-            python_file: ../src/uc5_venue_studio/jobs/build_manifest.py
+            python_file: ../../src/uc5_venue_studio/jobs/build_manifest.py
             parameters:
               - --catalog
               - ${var.catalog}
               - --schema
-              - ${var.uc5_schema}
+              - ${var.schema}
               - --user
               - ${var.lakebase_user}
               - --as-of-date
-              - ${var.uc5_as_of_date}
+              - ${var.as_of_date}
 
     uc5_forecast:
       name: uc5_forecast
@@ -108,12 +108,12 @@ resources:
         - task_key: forecast
           environment_key: default
           spark_python_task:
-            python_file: ../src/uc5_venue_studio/jobs/forecast.py
+            python_file: ../../src/uc5_venue_studio/jobs/forecast.py
             parameters:
               - --catalog
               - ${var.catalog}
               - --schema
-              - ${var.uc5_schema}
+              - ${var.schema}
               - --warehouse-id
               - ${var.warehouse_id}
 
@@ -130,12 +130,12 @@ resources:
         - task_key: price
           environment_key: default
           spark_python_task:
-            python_file: ../src/uc5_venue_studio/jobs/price.py
+            python_file: ../../src/uc5_venue_studio/jobs/price.py
             parameters:
               - --catalog
               - ${var.catalog}
               - --schema
-              - ${var.uc5_schema}
+              - ${var.schema}
 
     uc5_allot:
       name: uc5_allot
@@ -150,12 +150,12 @@ resources:
         - task_key: allot
           environment_key: default
           spark_python_task:
-            python_file: ../src/uc5_venue_studio/jobs/allot.py
+            python_file: ../../src/uc5_venue_studio/jobs/allot.py
             parameters:
               - --catalog
               - ${var.catalog}
               - --schema
-              - ${var.uc5_schema}
+              - ${var.schema}
 
     uc5_score:
       name: uc5_score
@@ -170,11 +170,11 @@ resources:
         - task_key: score
           environment_key: default
           spark_python_task:
-            python_file: ../src/uc5_venue_studio/jobs/score.py
+            python_file: ../../src/uc5_venue_studio/jobs/score.py
             parameters:
               - --catalog
               - ${var.catalog}
               - --schema
-              - ${var.uc5_schema}
+              - ${var.schema}
               - --volume
               - raw

@@ -55,7 +55,7 @@ def test_overpaid_is_never_recoverable_in_priority_sql():
 
 
 def test_jobs_are_in_the_bundle():
-    res = (ROOT / "resources/uc1_jobs.yml").read_text(encoding="utf-8")
+    res = (ROOT / "uc1/resources/uc1_jobs.yml").read_text(encoding="utf-8")
     assert "uc1_build:" in res and "jobs/build.py" in res and "uc1_score:" in res and "jobs/score.py" in res
 
 
@@ -84,7 +84,7 @@ def test_as_of_date_param():
         build.normalize_as_of("15/04/2027")
     sql = load_statements(ROOT / "sql/uc1/transform/30_priority.sql", {**VALUES, "as_of_date": "2027-04-15"})[0]
     assert "'2027-04-15' = 'latest'" in sql and "MAX(payment_date)" in sql   # default path still uses the data
-    res = (ROOT / "resources/uc1_jobs.yml").read_text(encoding="utf-8")
+    res = (ROOT / "uc1/resources/uc1_jobs.yml").read_text(encoding="utf-8")
     assert "--as-of-date" in res and "${var.as_of_date}" in res
 
 
@@ -151,6 +151,6 @@ def test_review_cases_view_rolls_findings_up_per_line_and_code():
 
 def test_gen_scale_variable_reaches_uc1_generate():
     from uc1_ad_revenue.jobs import generate  # noqa: F401  (import check)
-    assert "gen_scale:" in (ROOT / "databricks.yml").read_text(encoding="utf-8")
-    res = (ROOT / "resources/uc1_jobs.yml").read_text(encoding="utf-8")
+    assert "gen_scale:" in (ROOT / "uc1/databricks.yml").read_text(encoding="utf-8")
+    res = (ROOT / "uc1/resources/uc1_jobs.yml").read_text(encoding="utf-8")
     assert "- --scale\n              - ${var.gen_scale}" in res.replace("\r\n", "\n")

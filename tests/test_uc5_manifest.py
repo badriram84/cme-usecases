@@ -376,7 +376,7 @@ def test_load_sql_renders_and_has_no_hardcoded_names():
 
 
 def test_jobs_are_in_the_bundle_and_pass_gen_scale():
-    res = (ROOT / "resources/uc5_jobs.yml").read_text(encoding="utf-8").replace("\r\n", "\n")
+    res = (ROOT / "uc5/resources/uc5_jobs.yml").read_text(encoding="utf-8").replace("\r\n", "\n")
     spec = yaml.safe_load(res)["resources"]["jobs"]
     assert {"uc5_generate", "uc5_build_manifest", "uc5_forecast", "uc5_price", "uc5_allot", "uc5_score"} <= set(spec)
     params = spec["uc5_generate"]["tasks"][0]["spark_python_task"]["parameters"]

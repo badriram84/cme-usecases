@@ -14,12 +14,12 @@ resources:
         - task_key: smoke
           environment_key: default
           spark_python_task:
-            python_file: ../src/uc1_ad_revenue/jobs/smoke.py
+            python_file: ../../src/uc1_ad_revenue/jobs/smoke.py
             parameters:
               - --catalog
               - ${var.catalog}
               - --schema
-              - ${var.uc1_schema}
+              - ${var.schema}
               - --volume
               - raw
 
@@ -36,12 +36,12 @@ resources:
         - task_key: setup
           environment_key: default
           spark_python_task:
-            python_file: ../src/uc1_ad_revenue/jobs/setup.py
+            python_file: ../../src/uc1_ad_revenue/jobs/setup.py
             parameters:
               - --catalog
               - ${var.catalog}
               - --schema
-              - ${var.uc1_schema}
+              - ${var.schema}
 
     uc1_generate:
       name: uc1_generate
@@ -58,12 +58,12 @@ resources:
         - task_key: generate
           environment_key: default
           spark_python_task:
-            python_file: ../src/uc1_ad_revenue/jobs/generate.py
+            python_file: ../../src/uc1_ad_revenue/jobs/generate.py
             parameters:
               - --catalog
               - ${var.catalog}
               - --schema
-              - ${var.uc1_schema}
+              - ${var.schema}
               - --volume
               - raw
               - --scale
@@ -82,12 +82,12 @@ resources:
         - task_key: build
           environment_key: default
           spark_python_task:
-            python_file: ../src/uc1_ad_revenue/jobs/build.py
+            python_file: ../../src/uc1_ad_revenue/jobs/build.py
             parameters:
               - --catalog
               - ${var.catalog}
               - --schema
-              - ${var.uc1_schema}
+              - ${var.schema}
               - --as-of-date
               - ${var.as_of_date}
 
@@ -104,9 +104,9 @@ resources:
         - task_key: score
           environment_key: default
           spark_python_task:
-            python_file: ../src/uc1_ad_revenue/jobs/score.py
+            python_file: ../../src/uc1_ad_revenue/jobs/score.py
             parameters:
               - --catalog
               - ${var.catalog}
               - --schema
-              - ${var.uc1_schema}
+              - ${var.schema}

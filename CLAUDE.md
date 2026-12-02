@@ -19,17 +19,17 @@ Two use cases on Databricks sharing one core library:
   the job `environments` block.
 
 ## Workflow
+- Each use case deploys from its own folder (`uc1/`, `uc5/`) as its own bundle; deploy only the one you are working on. Both sync `src/core` and `config/` as shared code. A change to `src/core` must pass both use cases' tests (`pytest -q` runs both) before it is deployed. Core smoke jobs exist in each bundle under a use-case prefix (`uc1_core_*`, `uc5_core_*`); job names never overlap.
 - Small steps. `pytest` for local logic; a smoke job for Spark-only code.
 - Windows + PowerShell.
 
 ## Commands
 - Test: `pytest -q`
-- Validate: `databricks bundle validate -t dev --profile cme-free`
-- Deploy: `databricks bundle deploy -t dev --profile cme-free`
-- Run: `databricks bundle run -t dev --profile cme-free <job>`
+- Validate / deploy / run: from the use case's own folder (`cd uc1` or `cd uc5`):
+  `databricks bundle validate|deploy -t dev --profile cme-free`, `databricks bundle run -t dev --profile cme-free <job>`
 
 ## Layout
-- `databricks.yml`, `resources/*.yml`: bundle and jobs
+- `uc1/databricks.yml`, `uc1/resources/*.yml` (bundle cme_uc1_ad_revenue) and `uc5/databricks.yml`, `uc5/resources/*.yml` (bundle cme_uc5_venue_studio): bundles and jobs
 - `src/<pkg>/jobs/*.py`: job entry points
 - `config/dev.yaml`: workspace facts
 

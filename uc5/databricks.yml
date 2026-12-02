@@ -1,0 +1,51 @@
+# Use case 5: venue manifest + pricing studio. Deploy from this folder; it never touches use case 1's jobs.
+bundle:
+  name: cme_uc5_venue_studio
+
+include:
+  - resources/*.yml
+
+# Shared code (src/core, config) is synced next to this use case's own code; the repo layout is kept in the workspace.
+sync:
+  paths:
+    - ../src/core
+    - ../src/uc5_venue_studio
+    - ../config
+    - ../sql/uc5
+    - .
+
+variables:
+  catalog:
+    description: Unity Catalog catalog
+    default: workspace
+  schema:
+    description: Schema for UC5 (venue studio)
+    default: cme_uc5
+  warehouse_id:
+    description: SQL warehouse ID
+    default: 8cae1375ed5b12a8
+  as_of_date:
+    description: "UC5 'today' for picking the next 5 events for Lakebase drafts: today or YYYY-MM-DD (pin a date to keep the demo stable)"
+    default: today
+  lakebase_user:
+    description: Postgres role for Lakebase logins (default is the Databricks user running the deploy; nothing personal is stored in the repo)
+    default: ${workspace.current_user.userName}
+  gen_scale:
+    description: "Synthetic data size for uc5_generate: full or small (10%)"
+    default: full
+  hard_mode:
+    description: "UC5 synthetic data with decoys and messiness: true, false, or config (the flag in config/uc5/gen.yaml)"
+    default: "true"
+  llm_small:
+    description: Small LLM serving endpoint
+    default: databricks-gpt-oss-20b
+  llm_mid:
+    description: Mid-size LLM serving endpoint
+    default: databricks-gpt-oss-120b
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: https://dbc-e3dc4a5e-15bf.cloud.databricks.com

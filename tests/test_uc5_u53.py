@@ -395,18 +395,30 @@ def test_new_sql_renders_and_ddl_has_no_drops():
 
 
 def test_jobs_and_variables_in_the_bundle():
-    spec = yaml.safe_load((ROOT / "resources/uc5_jobs.yml").read_text(encoding="utf-8").replace("\r\n", "\n"))["resources"]["jobs"]
+    spec = yaml.safe_load((ROOT / "uc5/resources/uc5_jobs.yml").read_text(encoding="utf-8").replace("\r\n", "\n"))["resources"]["jobs"]
     assert {"uc5_forecast", "uc5_price", "uc5_allot", "uc5_score", "uc5_build_manifest"} <= set(spec)
     b = spec["uc5_build_manifest"]["tasks"][0]["spark_python_task"]["parameters"]
-    assert b[b.index("--as-of-date") + 1] == "${var.uc5_as_of_date}"
+    assert b[b.index("--as-of-date") + 1] == "${var.as_of_date}"
     g = spec["uc5_generate"]["tasks"][0]["spark_python_task"]["parameters"]
     assert g[g.index("--hard-mode") + 1] == "${var.hard_mode}"
     assert "--warehouse-id" in spec["uc5_forecast"]["tasks"][0]["spark_python_task"]["parameters"]
-    bundle = yaml.safe_load((ROOT / "databricks.yml").read_text(encoding="utf-8").replace("\r\n", "\n"))["variables"]
-    assert bundle["uc5_as_of_date"]["default"] == "today" and bundle["hard_mode"]["default"] == "true"
+    bundle = yaml.safe_load((ROOT / "uc5/databricks.yml").read_text(encoding="utf-8").replace("\r\n", "\n"))["variables"]
+    assert bundle["as_of_date"]["default"] == "today" and bundle["hard_mode"]["default"] == "true"
 
 
 def test_hard_mode_flag_is_on_by_default_and_can_be_switched_off():
     assert load_gen_config(small=True)["hard_mode"] is True
     off = build_dataset(load_gen_config(small=True, hard_mode=False), limit_events=4)
     assert off.decoys.empty and off.tables["seats"]["aisle_pair_seat_id"].isna().all()
+
+
+def test_bundles_are_separate_and_job_names_do_not_overlap():
+    names = {}
+    for uc in ("uc1", "uc5"):
+        jobs = {}
+        for f in (ROOT / uc / "resources").glob("*.yml"):
+            jobs.update(yaml.safe_load(f.read_text(encoding="utf-8").replace("\r\n", "\n"))["resources"]["jobs"])
+        names[uc] = {j["name"] for j in jobs.values()}
+        assert yaml.safe_load((ROOT / uc / "databricks.yml").read_text(encoding="utf-8"))["bundle"]["name"].startswith(f"cme_{uc}_")
+    assert not names["uc1"] & names["uc5"]
+    assert all(n.startswith("uc1_") for n in names["uc1"]) and all(n.startswith("uc5_") for n in names["uc5"])

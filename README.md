@@ -11,6 +11,7 @@ Serverless only (Databricks Free Edition). See [CLAUDE.md](CLAUDE.md) for rules.
 pytest -q
 
 # Validate the bundle
+cd uc1   # or uc5; each use case is its own bundle
 databricks bundle validate -t dev --profile cme-free
 
 # Deploy

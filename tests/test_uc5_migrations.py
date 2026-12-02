@@ -177,7 +177,7 @@ def test_schema_name_is_validated():
 
 def test_job_and_resource_wired():
     job = (ROOT / "src/uc5_venue_studio/jobs/lakebase_check.py").read_text(encoding="utf-8")
-    res = (ROOT / "resources/uc5_jobs.yml").read_text(encoding="utf-8")
+    res = (ROOT / "uc5/resources/uc5_jobs.yml").read_text(encoding="utf-8")
     assert "run_lakebase(profile=None, user=a.user or None)" in job
     assert "uc5_lakebase_check:" in res and "psycopg[binary]" in res and "databricks-sdk" in res
 

@@ -1,7 +1,7 @@
 resources:
   jobs:
-    core_reader_smoke:
-      name: core_reader_smoke
+    uc1_core_reader_smoke:
+      name: uc1_core_reader_smoke
       max_concurrent_runs: 1
       environments:
         - environment_key: default
@@ -13,17 +13,17 @@ resources:
         - task_key: reader_smoke
           environment_key: default
           spark_python_task:
-            python_file: ../src/core/jobs/core_reader_smoke.py
+            python_file: ../../src/core/jobs/core_reader_smoke.py
             parameters:
               - --catalog
               - ${var.catalog}
               - --schema
-              - ${var.uc1_schema}
+              - ${var.schema}
               - --volume
               - raw
 
-    core_llm_smoke:
-      name: core_llm_smoke
+    uc1_core_llm_smoke:
+      name: uc1_core_llm_smoke
       max_concurrent_runs: 1
       parameters:
         - name: endpoint
@@ -41,11 +41,11 @@ resources:
         - task_key: llm_smoke
           environment_key: default
           spark_python_task:
-            python_file: ../src/core/jobs/core_llm_smoke.py
+            python_file: ../../src/core/jobs/core_llm_smoke.py
             parameters:
               - --catalog
               - ${var.catalog}
               - --schema
-              - ${var.uc1_schema}
+              - ${var.schema}
               - --endpoint
               - "{{job.parameters.endpoint}}"
