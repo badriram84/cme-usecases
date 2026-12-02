@@ -159,12 +159,12 @@ def test_setup_job_runs_all_ddl_with_fake_spark():
             return self
 
         def collect(self):
-            return [{"tableName": "silver_orders"}]
+            return [{"tableName": "silver_orders"}] if self.sql_log[-1].startswith("SHOW TABLES") else []
 
     sp = Fake()
     assert setup.run(sp, "workspace", "cme_uc1") == ["silver_orders"]
     creates = [s for s in sp.sql_log if s.startswith("CREATE TABLE")]
-    assert len(creates) == 12 and len([s for s in sp.sql_log if "ADD CONSTRAINT" in s]) == 11
+    assert len([s for s in creates if "_ddl_applied" not in s]) == 12 and len([s for s in sp.sql_log if "ADD CONSTRAINT" in s]) == 11
     assert all("workspace.cme_uc1." in s for s in creates) and all("workspace.cme_uc1." in s for s in creates)
     assert not any("${" in s for s in sp.sql_log)
 
@@ -315,3 +315,118 @@ def test_ddl_runner_logs_skipped_existing_column(capsys, tmp_path):
 
     run_ddl(Fake(), "c", "s", tmp_path)
     assert "skipped (column exists)" in capsys.readouterr().out
+
+
+class LedgerSpark:
+    """Tiny in-memory stand-in for the parts of Spark the DDL runner touches."""
+
+    def __init__(self, tables=(), constraints=(), columns=()):
+        self.tables = set(tables)
+        self.constraints = set(constraints)
+        self.columns = set(columns)
+        self.ledger = []
+        self.executed = []
+        self.last = ""
+
+    def sql(self, s):
+        self.last = s
+        if s.startswith("CREATE TABLE IF NOT EXISTS") and "_ddl_applied" in s:
+            self.tables.add("_ddl_applied")
+        elif s.startswith("INSERT INTO") and "_ddl_applied" in s:
+            name, digest = re.findall(r"'([^']*)'", s)[:2]
+            self.ledger.append({"file_name": name, "checksum": digest})
+        elif not s.startswith(("SELECT", "SHOW", "DESCRIBE")):
+            self.executed.append(s)
+            m = re.match(r"CREATE TABLE IF NOT EXISTS \S+\.(\w+)", s)
+            if m:
+                self.tables.add(m.group(1))
+        return self
+
+    def collect(self):
+        if self.last.startswith("SELECT file_name"):
+            return list(self.ledger)
+        if self.last.startswith("SHOW TABLES"):
+            return [{"tableName": t} for t in sorted(self.tables)]
+        if self.last.startswith("SHOW TBLPROPERTIES"):
+            return [{"key": f"delta.constraints.{c}", "value": "x"} for c in self.constraints]
+        if self.last.startswith("DESCRIBE"):
+            return [{"col_name": c} for c in self.columns]
+        return []
+
+
+def _ddl(tmp_path):
+    (tmp_path / "10_t.sql").write_text("CREATE TABLE IF NOT EXISTS ${catalog}.${schema}.t (a INT);", encoding="utf-8")
+    (tmp_path / "20_c.sql").write_text(
+        "ALTER TABLE ${catalog}.${schema}.t ADD CONSTRAINT a_ck CHECK (a > 0);", encoding="utf-8")
+
+
+def test_ledger_skips_applied_files_on_second_run(tmp_path):
+    from core.ddl import run_ddl
+    _ddl(tmp_path)
+    sp = LedgerSpark()
+    run_ddl(sp, "c", "s", tmp_path)
+    assert [r["file_name"] for r in sp.ledger] == ["10_t.sql", "20_c.sql"]
+    n = len(sp.executed)
+    run_ddl(sp, "c", "s", tmp_path)
+    assert len(sp.executed) == n and len(sp.ledger) == 2  # nothing re-run, nothing re-recorded
+
+
+def test_ledger_changed_checksum_fails_loudly(tmp_path):
+    from core.ddl import run_ddl
+    _ddl(tmp_path)
+    sp = LedgerSpark()
+    run_ddl(sp, "c", "s", tmp_path)
+    (tmp_path / "20_c.sql").write_text("ALTER TABLE c.s.t ADD CONSTRAINT a_ck CHECK (a > 1);", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="20_c.sql changed after it was applied"):
+        run_ddl(sp, "c", "s", tmp_path)
+
+
+def test_ledger_backfills_files_whose_effect_is_present(tmp_path):
+    from core.ddl import run_ddl
+    _ddl(tmp_path)
+    (tmp_path / "30_new.sql").write_text("ALTER TABLE ${catalog}.${schema}.t ADD COLUMNS (b INT);", encoding="utf-8")
+    sp = LedgerSpark(tables={"t"}, constraints={"a_ck"}, columns={"a"})  # 10 and 20 already in effect, 30 not
+    run_ddl(sp, "c", "s", tmp_path)
+    assert [r["file_name"] for r in sp.ledger] == ["10_t.sql", "20_c.sql", "30_new.sql"]
+    assert [s for s in sp.executed if "a_ck" in s or s.startswith("CREATE TABLE IF NOT EXISTS c.s.t")] == []
+    assert any("ADD COLUMNS (b INT)" in s for s in sp.executed)
+
+
+def test_ledger_no_backfill_on_empty_schema_and_new_file_runs_later(tmp_path):
+    from core.ddl import run_ddl
+    _ddl(tmp_path)
+    sp = LedgerSpark()
+    run_ddl(sp, "c", "s", tmp_path)
+    assert any("a_ck" in s for s in sp.executed)
+    (tmp_path / "30_new.sql").write_text("ALTER TABLE c.s.t ADD COLUMNS (b INT);", encoding="utf-8")
+    run_ddl(sp, "c", "s", tmp_path)
+    assert [r["file_name"] for r in sp.ledger][-1] == "30_new.sql" and len(sp.ledger) == 3
+
+
+def test_ledger_narrow_constraint_file_not_rerun_after_backfill():
+    """The real uc1 DDL: with every constraint present, 30 and 90 are recorded, not re-run (the 90 re-add bug)."""
+    from core.ddl import run_ddl
+    names = ["findings_gap_code_ck", "findings_band_ck", "ledger_gap_code_ck", "ledger_status_ck"]
+    cols = ["placement_id", "gross_rate", "inferred_match"]
+    sp = LedgerSpark(tables={"silver_orders", "gold_gap_findings", "gold_revenue_ledger", "eval_results",
+                             "truth_planted_gaps", "silver_delivery_1p", "silver_invoices", "silver_as_run",
+                             "silver_payments", "silver_makegoods", "silver_verification_3p",
+                             "silver_mapping_queue"}, constraints=names, columns=cols)
+    run_ddl(sp, "c", "s", DDL_DIR)
+    assert not any("ADD CONSTRAINT" in s or "DROP CONSTRAINT" in s for s in sp.executed)
+    assert {r["file_name"] for r in sp.ledger} >= {"30_constraints.sql", "90_constraint_fixes.sql"}
+
+
+def test_ledger_missing_constraint_only_latest_version_is_added():
+    """A schema left half-fixed by an old failed run: gap-code constraint missing. The narrow 30/90 versions are not
+    re-added (later files replace them); only the file that carries the final version runs."""
+    from core.ddl import run_ddl
+    tables = {"silver_orders", "gold_gap_findings", "gold_revenue_ledger", "eval_results", "truth_planted_gaps",
+              "silver_delivery_1p", "silver_invoices", "silver_as_run", "silver_payments", "silver_makegoods",
+              "silver_verification_3p", "silver_mapping_queue"}
+    sp = LedgerSpark(tables=tables, constraints=["findings_band_ck", "ledger_status_ck"],
+                     columns=["placement_id", "gross_rate", "inferred_match"])
+    run_ddl(sp, "c", "s", DDL_DIR)
+    adds = [s for s in sp.executed if "ADD CONSTRAINT" in s]
+    assert adds and all("RLIKE" in s for s in adds)
+    assert {r["file_name"] for r in sp.ledger} >= {"30_constraints.sql", "90_constraint_fixes.sql"}
