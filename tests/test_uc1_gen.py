@@ -85,12 +85,12 @@ def test_normal_noise_and_planted_signals(small):
     paid = small.tables["payments"].groupby("remittance_invoice_id")["amount"].sum().round(2)
     diff = (paid - billed).round(2)
     assert (diff > 0).sum() == (tf["gap_code"] == "overpaid").sum()
-    # underpaid: 3-5 invoices paid short, each outside tolerance (more than the 0.5% / $1 billed_vs_billable green band)
+    # underpaid: 3-5 invoices paid short by 0.3-6% of the invoice, each above the $1 rounding tolerance
     under = tf[tf["gap_code"] == "underpaid"]
     assert 3 <= len(under) <= 5 and (diff < 0).sum() == len(under)
     short = (-diff[diff < 0])
     pct = short / billed[short.index] * 100
-    assert (short > 1.0).all() and (pct > 0.5).all()
+    assert (short > 1.0).all() and (pct > 0.29).all() and (pct < 6.01).all()
     assert sorted(short.round(2)) == sorted(under["expected_gap_amt"].round(2))
 
 

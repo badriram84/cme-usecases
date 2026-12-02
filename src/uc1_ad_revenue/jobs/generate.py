@@ -62,13 +62,14 @@ def main() -> None:
     p.add_argument("--catalog", required=True)
     p.add_argument("--schema", required=True)
     p.add_argument("--volume", required=True)
-    p.add_argument("--small", action="store_true", help="10%% scale")
+    p.add_argument("--scale", choices=["full", "small"], default="full", help="data size (small = 10%%)")
+    p.add_argument("--small", action="store_true", help="same as --scale small")
     p.add_argument("--root", default=None, help="output root (default: the Volume root)")
     a = p.parse_args()
     from pyspark.sql import SparkSession
     spark = SparkSession.builder.getOrCreate()
     root = a.root or f"/Volumes/{a.catalog}/{a.schema}/{a.volume}/"
-    run(spark, a.catalog, a.schema, root, a.small)
+    run(spark, a.catalog, a.schema, root, a.small or a.scale == "small")
 
 
 if __name__ == "__main__":

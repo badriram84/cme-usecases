@@ -602,7 +602,7 @@ def _invoice_and_payment_frames(cfg, rng, lms, truth):
     under_cfg = cfg["planted"].get("underpaid")
     if under_cfg:
         n_under = int(rng.integers(under_cfg["count_min"], under_cfg["count_max"] + 1))
-        pool = [i for i in range(n_inv) if i not in over and inv_meta[i]["total"] >= 200]
+        pool = [i for i in range(n_inv) if i not in over and inv_meta[i]["total"] >= under_cfg.get("min_invoice_total", 200)]
         for i in (int(x) for x in rng.permutation(pool)[:n_under]):
             meta = inv_meta[i]
             short = round(meta["total"] * float(rng.uniform(under_cfg["pct_min"], under_cfg["pct_max"])) / 100, 2)

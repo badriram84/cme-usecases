@@ -66,6 +66,8 @@ resources:
               - ${var.uc1_schema}
               - --volume
               - raw
+              - --scale
+              - ${var.gen_scale}
 
     uc1_build:
       name: uc1_build

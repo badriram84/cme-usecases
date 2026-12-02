@@ -23,6 +23,9 @@ variables:
   lakebase_user:
     description: Postgres role for Lakebase logins (default is the Databricks user running the deploy; nothing personal is stored in the repo)
     default: ${workspace.current_user.userName}
+  gen_scale:
+    description: "Synthetic data size for uc1_generate and uc5_generate: full or small (10%)"
+    default: full
   llm_small:
     description: Small LLM serving endpoint
     default: databricks-gpt-oss-20b

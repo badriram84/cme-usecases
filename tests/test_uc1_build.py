@@ -138,3 +138,19 @@ def test_score_job_exits_nonzero_when_targets_missed(monkeypatch):
     assert e.value.code == 1
     monkeypatch.setattr(score, "run", lambda *a, **k: True)
     score.main()   # targets met: returns normally
+
+
+def test_review_cases_view_rolls_findings_up_per_line_and_code():
+    text = (ROOT / "sql/uc1/transform/30_priority.sql").read_text(encoding="utf-8")
+    view = text.split("gold_review_cases AS", 1)[1]
+    assert "GROUP BY case_key, gap_code" in view and "COUNT(*) AS n_findings" in view
+    assert "SUM(gap_amt)" in view and "SUM(recoverable_amt)" in view and "MAX(priority_score)" in view
+    assert "MAX(inferred_match)" in view and "concat('unmatched:'" in view   # a finding with no order line stays its own case
+    assert "DECIMAL(18,2)" in view and "DELETE" not in text.upper().replace("DELETE FROM", "")
+
+
+def test_gen_scale_variable_reaches_uc1_generate():
+    from uc1_ad_revenue.jobs import generate  # noqa: F401  (import check)
+    assert "gen_scale:" in (ROOT / "databricks.yml").read_text(encoding="utf-8")
+    res = (ROOT / "resources/uc1_jobs.yml").read_text(encoding="utf-8")
+    assert "- --scale\n              - ${var.gen_scale}" in res.replace("\r\n", "\n")

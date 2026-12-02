@@ -50,3 +50,19 @@ WHEN MATCHED THEN UPDATE SET
   status = 'open',
   priority_score = s.priority_score,
   updated_at = current_timestamp();
+
+-- Review queue: findings rolled up to one case per order line + gap code (months listed, amounts summed, top priority).
+-- A finding with no order line (unmatched invoice line) stays its own case. Findings themselves are unchanged.
+CREATE OR REPLACE VIEW ${catalog}.${schema}.gold_review_cases AS
+SELECT case_key,
+       MAX(order_line_id) AS order_line_id,
+       gap_code,
+       COUNT(*) AS n_findings,
+       array_join(array_sort(collect_list(date_format(invoice_period, 'yyyy-MM'))), ', ') AS months,
+       CAST(SUM(gap_amt) AS DECIMAL(18,2)) AS total_gap_amt,
+       CAST(SUM(recoverable_amt) AS DECIMAL(18,2)) AS total_recoverable_amt,
+       MAX(priority_score) AS max_priority_score,
+       MAX(inferred_match) AS any_inferred_match
+FROM (SELECT COALESCE(order_line_id, concat('unmatched:', finding_id)) AS case_key, *
+      FROM ${catalog}.${schema}.gold_findings_priority)
+GROUP BY case_key, gap_code;

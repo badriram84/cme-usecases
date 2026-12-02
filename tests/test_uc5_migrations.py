@@ -218,3 +218,24 @@ def test_user_resolution_order(monkeypatch):
     monkeypatch.setenv("CME_LAKEBASE_USER", "env@example.test")
     assert migrate.resolve_user({}, workspace_client=w) == "env@example.test"
     assert migrate.resolve_user({}, user="arg@example.test", workspace_client=w) == "arg@example.test"
+
+
+def test_user_fallback_blank_values_fall_through(monkeypatch):
+    """--user (blank from an unset bundle variable) -> CME_LAKEBASE_USER -> current user; the SDK is only asked last."""
+    from types import SimpleNamespace
+    asked = []
+    w = SimpleNamespace(current_user=SimpleNamespace(me=lambda: asked.append(1) or SimpleNamespace(user_name="me@example.test")))
+    monkeypatch.setenv("CME_LAKEBASE_USER", "env@example.test")
+    assert migrate.resolve_user({}, user="", workspace_client=w) == "env@example.test" and not asked
+    assert migrate.resolve_user({}, user="arg@example.test", workspace_client=w) == "arg@example.test" and not asked
+    monkeypatch.setenv("CME_LAKEBASE_USER", "")
+    assert migrate.resolve_user({}, user=None, workspace_client=w) == "me@example.test" and asked == [1]
+
+
+def test_connect_uses_resolved_user_and_skips_sdk_when_user_and_token_are_given(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(migrate, "connect", lambda **p: seen.update(p) or "conn")
+    monkeypatch.setattr(migrate, "_client", lambda profile=None: (_ for _ in ()).throw(AssertionError("SDK must not be used")))
+    lb = {"host": "h", "database": "d", "endpoint_path": "e"}
+    assert migrate.connect_lakebase(lb, token="t", user="arg@example.test") == "conn"
+    assert seen["user"] == "arg@example.test" and seen["password"] == "t"
