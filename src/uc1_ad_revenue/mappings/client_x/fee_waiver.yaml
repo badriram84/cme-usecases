@@ -1,0 +1,13 @@
+# client_x export -> fee_waiver template
+target_template: fee_waiver
+pattern: fee_waiver*
+columns:
+  'Line #': order_line_id
+  Waiver: waiver_type
+  Signed On: signed_date
+value_maps:
+  waiver_type:
+    Cancellation: cancellation
+date_formats:
+  signed_date: '%d/%m/%Y'
+drop_extra: true

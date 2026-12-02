@@ -62,18 +62,27 @@ def _frames():
     return findings, truth, decoys, ledger
 
 
-def test_suites_keep_decoys_and_noise_truth_out_of_gap_precision():
+def test_suites_noise_truth_counts_decoys_do_not():
     rows = scoring.score_all(*_frames())
     by = {(r["suite"], r["segment"], r["code"], r["truth_source"]): r for r in rows}
-    g = by[("gaps", None, "ALL", "planted")]
-    assert (g["planted"], g["found"], g["true_positives"]) == (3, 3, 2)      # X (decoy) and N (noise truth) not counted
-    assert by[("gaps", None, "ALL", "noise")]["found"] == 1
+    g = by[("gaps", None, "ALL", "all")]
+    assert (g["planted"], g["found"], g["true_positives"]) == (4, 4, 3)      # N (noise truth) counts; X (decoy) does not
+    assert by[("gaps", None, "ALL", "planted")]["true_positives"] == 2 and by[("gaps", None, "ALL", "noise")]["found"] == 1
     dec = by[("decoys", "L3", "L3", None)]
     assert (dec["planted"], dec["found"]) == (2, 1)                           # X flagged, Y ignored
     assert by[("noise", None, "ALL", None)]["found"] == 1                     # D: no truth, no decoy
     assert by[("size_band", "5-20%", "ALL", "planted")]["planted"] == 2       # A 10%, B 5%
     assert by[("size_band", "over 20%", "ALL", "planted")]["true_positives"] == 1   # C: 10/20 found
     assert by[("confidence", "high", "ALL", None)]["precision"] == 1.0
+
+
+def test_decoy_kinds_and_amount_diffs():
+    findings, truth, decoys, ledger = _frames()
+    decoys["decoy_id"] = ["L3_higher-001", "L3_outage-001"]
+    by = {(r["suite"], r["segment"]): r for r in scoring.score_all(findings, truth, decoys, ledger)}
+    assert by[("decoys", "L3_higher")]["found"] == 1 and by[("decoys", "L3_outage")]["found"] == 0
+    per, top = scoring.amount_diffs(findings, truth)
+    assert per.set_index("gap_code").loc["L3", "n"] == 2 and len(top) <= 5
 
 
 def test_floors():
@@ -93,3 +102,32 @@ def test_no_email_in_config_uc1_or_resources():
         for f in (ROOT / base).rglob("*"):
             if f.is_file() and f.suffix in {".yml", ".yaml", ".sql", ".py", ".md", ".json"} and ".databricks" not in f.parts:
                 assert "@" not in f.read_text(encoding="utf-8", errors="ignore"), f"@ found in {f.relative_to(ROOT)}"
+
+
+def test_clean_floors_gate_recall_and_precision_only():
+    assert set(scoring.FLOORS["clean"]) == {"recall", "precision"}
+    rows = [{"suite": "gaps", "code": "ALL", "truth_source": "all", "recall": 1.0, "precision": 1.0, "planted": 1, "found": 1,
+             "true_positives": 1, "amount_planted": 100.0, "amount_found": 80.0, "segment": None}]
+    assert scoring.floors_met(rows, "clean") and not scoring.floors_met(rows, "hard")   # $ recall 80% is not gated in clean
+
+
+def test_hard_decoys_one_per_kind_clean_has_none(clean, hard):
+    assert len(clean.decoys) == 0 and all(len(clean.tables[t]) == 0 for t in ("io_amendment", "fee_waiver", "credit_memo", "vendor_outage"))
+    kinds = set(hard.decoys["decoy_id"].str.rsplit("-", n=1).str[0])
+    assert {"L1_makegood", "L1_credit", "L3_higher", "L3_outage", "L4_amend", "L10_waiver", "L11_amend", "CM_rebill"} - {"L10_waiver"} <= kinds
+    tf = hard.truth.to_frame()
+    assert not set(zip(hard.decoys["order_line_id"], hard.decoys["invoice_period"])) & set(zip(tf["order_line_id"], tf["invoice_period"]))
+    cm = hard.tables["credit_memo"]
+    assert set(cm["reverses_credit_memo_id"].dropna()) <= set(cm["credit_memo_id"])
+
+
+def test_line_ids_are_not_truncated_when_matching():
+    """ORD-1012-01 and ORD-1012-02 are different lines (an old 10-character cut merged them)."""
+    truth = pd.DataFrame({"order_line_id": ["ORD-1012-01", "ORD-1012-02"], "invoice_period": ["2027-01-01"] * 2,
+                          "gap_code": ["L2", "L2"], "expected_gap_amt": [100.0, 5.0], "source": ["planted"] * 2})
+    findings = pd.DataFrame({"order_line_id": ["ORD-1012-01"], "invoice_period": ["2027-01-01"], "gap_code": ["L2"],
+                             "gap_amt": [100.0], "confidence": [0.9]})
+    ledger = pd.DataFrame({"order_line_id": ["ORD-1012-01"], "invoice_period": ["2027-01-01"], "billable_amt": [1000.0]})
+    rows = scoring.score_all(findings, truth, truth.iloc[:0].assign(looks_like_code=[]), ledger)
+    g = next(r for r in rows if r["suite"] == "gaps" and r["code"] == "ALL" and r["truth_source"] == "all")
+    assert (g["planted"], g["true_positives"]) == (2, 1)

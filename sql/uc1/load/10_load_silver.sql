@@ -100,8 +100,33 @@ SELECT
   CAST(units AS DECIMAL(18,4)) AS units,
   scheduled_date,
   '${source_dir}/makegoods.csv' AS _source_file,
-  current_timestamp() AS _ingested_at
+  current_timestamp() AS _ingested_at,
+  window_end_date,  -- added by ALTER (98, 99), so they are the last physical columns
+  credit_memo_id,
+  shortfall_period
 FROM stg_makegoods;
+
+INSERT OVERWRITE ${catalog}.${schema}.silver_io_amendment
+SELECT order_line_id, effective_date, field, old_value, new_value,
+  '${source_dir}/io_amendment.csv' AS _source_file, current_timestamp() AS _ingested_at
+FROM stg_io_amendment;
+
+INSERT OVERWRITE ${catalog}.${schema}.silver_fee_waiver
+SELECT order_line_id, waiver_type, signed_date,
+  '${source_dir}/fee_waiver.csv' AS _source_file, current_timestamp() AS _ingested_at
+FROM stg_fee_waiver;
+
+INSERT OVERWRITE ${catalog}.${schema}.silver_credit_memo
+SELECT credit_memo_id, order_line_id, invoice_period, credit_date,
+  CAST(amount AS DECIMAL(18,2)) AS amount,
+  reverses_credit_memo_id,
+  '${source_dir}/credit_memo.csv' AS _source_file, current_timestamp() AS _ingested_at
+FROM stg_credit_memo;
+
+INSERT OVERWRITE ${catalog}.${schema}.silver_vendor_outage
+SELECT vendor, start_date, end_date,
+  '${source_dir}/vendor_outage.csv' AS _source_file, current_timestamp() AS _ingested_at
+FROM stg_vendor_outage;
 
 INSERT OVERWRITE ${catalog}.${schema}.truth_planted_gaps
 SELECT

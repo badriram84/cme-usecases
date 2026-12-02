@@ -1,0 +1,8 @@
+name: credit_memo
+columns:
+  - {name: credit_memo_id, type: string, required: true, description: Credit memo identifier, example: CM-701}
+  - {name: order_line_id, type: string, required: true, description: Order line credited, example: ORD-1001-01}
+  - {name: invoice_period, type: date, required: true, description: First day of the invoice month the memo relates to, example: "2027-01-01"}
+  - {name: credit_date, type: date, description: Date the memo was issued, example: "2027-02-05"}
+  - {name: amount, type: decimal, precision: 18, scale: 2, required: true, description: Amount credited (positive), example: 1250.00}
+  - {name: reverses_credit_memo_id, type: string, description: "Earlier credit memo this entry reverses (a re-bill), blank for a plain credit", example: CM-701}

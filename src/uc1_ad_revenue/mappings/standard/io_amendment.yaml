@@ -1,0 +1,3 @@
+# standard files -> io_amendment template
+target_template: io_amendment
+pattern: io_amendment*

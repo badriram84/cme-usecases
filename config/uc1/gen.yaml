@@ -44,3 +44,5 @@ hard:
   edge_noise_band: [9.0, 9.9]
   edge_l3_share: 0.03         # 1P/3P gap in edge_l3_band: real L3 gaps, planted
   edge_l3_band: [10.1, 11.0]
+  # Decoys per item at full scale (scaled with the data, minimum 1). L4/L11 amendment decoys count every affected line-month.
+  decoys_per_item: 10

@@ -105,6 +105,9 @@ def validate(df: pd.DataFrame, template: Template) -> tuple[pd.DataFrame, pd.Dat
     """Return (clean_df, rejects_df). Clean has exactly the template columns, typed.
     Rejects keep the original columns plus reject_reason."""
     df = df.reset_index(drop=True)
+    if df.empty:     # a header-only file (a table with no rows this run) is valid: no rows, no rejects
+        return (pd.DataFrame({c.name: pd.Series([], dtype=object) for c in template.columns}),
+                df.assign(reject_reason=pd.Series([], dtype=object)))
     parsed = {}
     reasons = []
     for col in template.columns:

@@ -175,5 +175,42 @@ tables:
       order_line_id: 'Line #'
       units: Units Owed
       scheduled_date: Run Date
+      window_end_date: Window Ends
+      credit_memo_id: Credit Memo
+      shortfall_period: Short Period
+    extra_columns:
+      Notes: exported by legacy tool
+  io_amendment:
+    file_prefix: io_amendment
+    format: csv
+    date_format_out: '%d/%m/%Y'
+    rename: {order_line_id: 'Line #', effective_date: Effective, field: Field, old_value: Was, new_value: Now}
+    value_maps_out:
+      field: {billing_basis: Bill Basis, rate: Rate, commission: Commission}
+    extra_columns:
+      Notes: exported by legacy tool
+  fee_waiver:
+    file_prefix: fee_waiver
+    format: csv
+    date_format_out: '%d/%m/%Y'
+    rename: {order_line_id: 'Line #', waiver_type: Waiver, signed_date: Signed On}
+    value_maps_out:
+      waiver_type: {cancellation: Cancellation}
+    extra_columns:
+      Notes: exported by legacy tool
+  credit_memo:
+    file_prefix: credit_memo
+    format: csv
+    date_format_out: '%d/%m/%Y'
+    rename: {credit_memo_id: CM No, order_line_id: 'Line #', invoice_period: Period, credit_date: Issued, amount: Credit Amount, reverses_credit_memo_id: Reverses CM}
+    format_columns:
+      amount: ${:,.2f}
+    extra_columns:
+      Notes: exported by legacy tool
+  vendor_outage:
+    file_prefix: vendor_outage
+    format: csv
+    date_format_out: '%d-%b-%Y'
+    rename: {vendor: Vendor, start_date: From, end_date: To}
     extra_columns:
       Notes: exported by legacy tool

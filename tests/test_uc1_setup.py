@@ -28,7 +28,11 @@ EXPECTED = {
                  "period_end", "billed_units", "billed_amount", "billing_basis_used", "rate_used",
                  "commission_pct_used", "credit_memo_flag"],
     "payments": ["payment_id", "payment_date", "payer_id", "amount", "remittance_invoice_id"],
-    "makegoods": ["makegood_id", "order_line_id", "units", "scheduled_date"],
+    "makegoods": ["makegood_id", "order_line_id", "units", "scheduled_date", "window_end_date", "shortfall_period", "credit_memo_id"],
+    "io_amendment": ["order_line_id", "effective_date", "field", "old_value", "new_value"],
+    "fee_waiver": ["order_line_id", "waiver_type", "signed_date"],
+    "credit_memo": ["credit_memo_id", "order_line_id", "invoice_period", "credit_date", "amount", "reverses_credit_memo_id"],
+    "vendor_outage": ["vendor", "start_date", "end_date"],
 }
 COMPAT = {"string": ("STRING",), "int": ("BIGINT", "INT"), "decimal": ("DECIMAL",),
           "date": ("DATE",), "timestamp": ("TIMESTAMP",), "bool": ("BOOLEAN",)}
@@ -77,6 +81,10 @@ def apply_alters(tables, only=("silver_",)):
             m = re.match(r"ALTER TABLE c\.s\.(\w+) ADD COLUMN (\w+) (\w+(?:\(\d+,\d+\))?)", stmt)
             if m and m.group(1).startswith(only):
                 tables[m.group(1)][m.group(2)] = m.group(3).upper()
+            m = re.match(r"ALTER TABLE c\.s\.(\w+) ADD COLUMNS \((.*)\)$", stmt, re.S)       # ADD COLUMNS (a T COMMENT '..', b T ..)
+            if m and m.group(1).startswith(only):
+                for col, typ in re.findall(r"(\w+) (\w+(?:\(\d+,\d+\))?) COMMENT", m.group(2)):
+                    tables[m.group(1)][col] = typ.upper()
             m = re.match(r"ALTER TABLE c\.s\.(\w+) RENAME COLUMN (\w+) TO (\w+)", stmt)
             if m and m.group(1).startswith(only):
                 t = tables[m.group(1)]
@@ -86,7 +94,9 @@ def apply_alters(tables, only=("silver_",)):
 
 @pytest.fixture(scope="module")
 def silver():
-    return apply_alters(parse_ddl((DDL_DIR / "10_silver.sql").read_text(encoding="utf-8")))
+    t = parse_ddl((DDL_DIR / "10_silver.sql").read_text(encoding="utf-8"))
+    t.update(parse_ddl(re.sub(r"ALTER TABLE.*?;", "", (DDL_DIR / "98_contract_sources.sql").read_text(encoding="utf-8"), flags=re.S)))   # new tables; its ALTER is applied below
+    return apply_alters(t)
 
 
 @pytest.fixture(scope="module")
@@ -164,7 +174,7 @@ def test_setup_job_runs_all_ddl_with_fake_spark():
     sp = Fake()
     assert setup.run(sp, "workspace", "cme_uc1") == ["silver_orders"]
     creates = [s for s in sp.sql_log if s.startswith("CREATE TABLE")]
-    assert len([s for s in creates if "_ddl_applied" not in s]) == 13 and len([s for s in sp.sql_log if "ADD CONSTRAINT" in s]) == 11
+    assert len([s for s in creates if "_ddl_applied" not in s]) == 18 and len([s for s in sp.sql_log if "ADD CONSTRAINT" in s]) == 11
     assert all("workspace.cme_uc1." in s for s in creates) and all("workspace.cme_uc1." in s for s in creates)
     assert not any("${" in s for s in sp.sql_log)
 

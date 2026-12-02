@@ -132,7 +132,7 @@ def test_load_sql_casts_match_silver_ddl():
     assert "RENAME COLUMN net_rate TO gross_rate" in (ROOT / "sql/uc1/ddl/80_rename_net_rate_to_gross_rate.sql").read_text(encoding="utf-8")
     load = (ROOT / "sql/uc1/load/10_load_silver.sql").read_text(encoding="utf-8")
     stmts = split_statements(render_sql(load, {"catalog": "c", "schema": "s", "source_dir": "/v"}))
-    assert len(stmts) == 9
+    assert len(stmts) == 13
     for m in re.finditer(r"^\s*(\w+) (DECIMAL\(\d+,\d+\))", ddl, re.M):
         assert f"CAST({m.group(1)} AS {m.group(2)}) AS {m.group(1)}" in load, m.group(0)
     assert "DECIMAL(18,2)" in load and "FLOAT" not in load.upper()

@@ -1,7 +1,9 @@
 -- L1: under-delivery on a guaranteed line with no makegood. Metric: delivered / booked x 100 (delivery_vs_booked band).
 -- Delivered is the line's billing-basis count (first party for 1p and linear spots, third party otherwise).
+-- A shortfall is not a finding when a makegood is scheduled inside its window (has_makegood) or a standing credit memo already
+-- covers it (credited_amt reaches the shortfall value, within the dollar tolerance).
 -- Cancelled lines are skipped (a cancelled line is expected to under-deliver). Differences within the rounding tolerance are green.
--- Placeholders: ${catalog}, ${schema}, ${delivery_green_min}, ${delivery_amber_min}, ${rounding_tolerance_units}.
+-- Placeholders: ${catalog}, ${schema}, ${delivery_green_min}, ${delivery_amber_min}, ${rounding_tolerance_units}, ${billed_green_abs_max}.
 
 DELETE FROM ${catalog}.${schema}.gold_gap_findings WHERE gap_code = 'L1';
 
@@ -20,4 +22,5 @@ FROM (
         WHERE guarantee_type = 'guaranteed' AND cancelled_date IS NULL AND NOT has_makegood)
   WHERE delivered_units IS NOT NULL
 )
-WHERE pct < ${delivery_green_min} AND booked_units - delivered_units > ${rounding_tolerance_units};
+WHERE pct < ${delivery_green_min} AND booked_units - delivered_units > ${rounding_tolerance_units}
+  AND credited_amt < ROUND((booked_units - delivered_units) * net_unit, 2) - ${billed_green_abs_max};

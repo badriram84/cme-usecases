@@ -105,6 +105,7 @@ resources:
               - mlflow-skinny
       tasks:
         - task_key: score
+          max_retries: 0   # a missed floor is a result, not a failure to retry
           environment_key: default
           spark_python_task:
             python_file: ../../src/uc1_ad_revenue/jobs/score.py
@@ -119,3 +120,5 @@ resources:
               - ${var.gen_scale}
               - --as-of-date
               - ${var.as_of_date}
+              - --job-run-id
+              - "{{job.run_id}}"

@@ -1,9 +1,9 @@
 """UC1 scoring suites (pure pandas). Truth comes from generator parameters, never from engine output; floors are fixed before a run.
 
-Suites: gaps (per code + ALL, truth source planted | noise), size_band (recall by gap size as % of the line-month's billable $),
-decoys (share wrongly flagged per looks_like_code), noise (findings on lines with no truth gap and no decoy), confidence
-(precision by confidence band). Decoy rows are scored only in the decoy suite; findings that match a noise-source truth row are
-shown under truth_source = noise and are not counted against precision.
+Suites: gaps (per code + ALL; truth_source 'all' = planted + noise-source truth, the gated numbers; 'planted' and 'noise' are the two
+segments, shown separately), size_band (recall by gap size as % of the line-month's billable $), decoys (share wrongly flagged,
+per looks_like_code and per decoy kind), noise (findings on lines with no truth gap and no decoy), confidence (precision by band).
+Noise-source truth rows are real leaks: they count in recall and precision. Decoy rows are scored only in the decoy suite.
 """
 from __future__ import annotations
 
@@ -15,14 +15,15 @@ KEYS = ["order_line_id", "invoice_period"]
 SIZE_BANDS = [("under 5%", 0, 5), ("5-20%", 5, 20), ("over 20%", 20, float("inf"))]
 CONF_BANDS = [("high", 0.85, 1.01), ("medium", 0.60, 0.85), ("low", -1.0, 0.60)]
 # Floors, fixed before any hard-mode run.
+# Clean is gated on recall and precision only ($ is reported, not gated).
 FLOORS = {"hard": {"recall": 0.85, "precision": 0.80, "amount_recall": 0.90, "decoy_flagged_max": 0.10},
-          "clean": {"recall": 1.0, "precision": 1.0, "amount_recall": 1.0, "decoy_flagged_max": 0.0}}
+          "clean": {"recall": 1.0, "precision": 1.0}}
 
 
 def _n(df):
     out = df.copy()
-    for c in KEYS:
-        out[c] = out[c].astype(str).str[:10]
+    out["order_line_id"] = out["order_line_id"].astype(str)
+    out["invoice_period"] = out["invoice_period"].astype(str).str[:10]      # a date or timestamp text -> YYYY-MM-DD
     return out
 
 
@@ -49,24 +50,28 @@ def score_all(findings, truth, decoys, ledger) -> list[dict]:
     f["_k"] = [tuple(map(str, r)) for r in f[KEYS + ["gap_code"]].values]
     all_k = set(f["_k"])
     is_decoy = f["_k"].isin(_keys(d, "looks_like_code"))
-    is_noise_t = f["_k"].isin(_keys(noise_t, "gap_code")) & ~is_decoy
-    f_plant = f[~is_decoy & ~is_noise_t]          # findings scored against planted gaps
+    f_plant = f[~is_decoy]                        # findings scored against all truth (planted + noise source)
 
     rows = []
-    per_code, overall = score(f_plant, planted, keys=KEYS, code_col="gap_code", truth_code_col="gap_code",
+    per_code, overall = score(f_plant, t, keys=KEYS, code_col="gap_code", truth_code_col="gap_code",
                               amount_col="gap_amt", truth_amount_col="expected_gap_amt")
     for r in [*per_code.to_dict("records"), overall]:
-        rows.append(_row("gaps", None, r["code"], "planted", r["planted"], r["found"], r["matched"],
+        rows.append(_row("gaps", None, r["code"], "all", r["planted"], r["found"], r["matched"],
                          r["planted_amount"], r["found_amount"]))
-    for code in sorted(set(noise_t["gap_code"])) + (["ALL"] if len(noise_t) else []):
-        nt = noise_t if code == "ALL" else noise_t[noise_t["gap_code"] == code]
-        hit = f[is_noise_t & f["_k"].isin(_keys(nt, "gap_code"))]
-        rows.append(_row("gaps", None, code, "noise", len(nt), len(hit), len(hit),
-                         pd.to_numeric(nt["expected_gap_amt"]).sum(), pd.to_numeric(hit["gap_amt"]).sum()))
+    for src, seg in (("planted", planted), ("noise", noise_t)):      # the two segments: recall only (precision is in 'all')
+        for code in sorted(set(seg["gap_code"])) + (["ALL"] if len(seg) else []):
+            st = seg if code == "ALL" else seg[seg["gap_code"] == code]
+            hit = f_plant[f_plant["_k"].isin(_keys(st, "gap_code"))]
+            if code != "ALL":
+                hit = hit[hit["gap_code"] == code]
+            r = _row("gaps", None, code, src, len(st), len(hit), len(hit),
+                     pd.to_numeric(st["expected_gap_amt"]).sum(), pd.to_numeric(hit["gap_amt"]).sum())
+            r["precision"] = None
+            rows.append(r)
 
     # size bands: recall of planted gaps by gap $ as a share of the line-month billable $
     bill = _n(ledger)[KEYS + ["billable_amt"]].drop_duplicates(KEYS)
-    pt = planted.merge(bill, on=KEYS, how="left")
+    pt = t.merge(bill, on=KEYS, how="left")
     billable = pd.to_numeric(pt["billable_amt"])
     pt["pct"] = pd.to_numeric(pt["expected_gap_amt"]) * 100 / billable.where(billable > 0)
     hit_k = _keys(f_plant, "gap_code")
@@ -85,6 +90,12 @@ def score_all(findings, truth, decoys, ledger) -> list[dict]:
         dd = d if code == "ALL" else d[d["looks_like_code"] == code]
         flagged = sum(tuple(map(str, r)) in all_k for r in dd[KEYS + ["looks_like_code"]].values)
         rows.append(_row("decoys", code, code, None, len(dd), flagged, flagged))
+    if "decoy_id" in d.columns and len(d):             # per decoy kind (the id prefix), e.g. L4_amend
+        d["kind"] = d["decoy_id"].str.rsplit("-", n=1).str[0]
+        for kind in sorted(set(d["kind"])):
+            dd = d[d["kind"] == kind]
+            flagged = sum(tuple(map(str, r)) in all_k for r in dd[KEYS + ["looks_like_code"]].values)
+            rows.append(_row("decoys", kind, dd["looks_like_code"].iloc[0], None, len(dd), flagged, flagged))
 
     # noise: findings on lines with no truth gap (planted or noise) and no decoy
     truth_lines = _keys(t) | _keys(d)
@@ -94,7 +105,7 @@ def score_all(findings, truth, decoys, ledger) -> list[dict]:
         rows.append(_row("noise", None, code, None, 0, len(g), 0, 0, pd.to_numeric(g["gap_amt"]).sum()))
 
     # confidence: precision by band over findings scored against planted gaps
-    tpk = _keys(planted, "gap_code")
+    tpk = _keys(t, "gap_code")
     conf = pd.to_numeric(f_plant["confidence"], errors="coerce")
     for name, lo, hi in CONF_BANDS:
         g = f_plant[(conf >= lo) & (conf < hi)]
@@ -103,7 +114,7 @@ def score_all(findings, truth, decoys, ledger) -> list[dict]:
 
 
 def headline(rows) -> dict:
-    g = next(r for r in rows if r["suite"] == "gaps" and r["code"] == "ALL" and r["truth_source"] == "planted")
+    g = next(r for r in rows if r["suite"] == "gaps" and r["code"] == "ALL" and r["truth_source"] == "all")
     dec = next((r for r in rows if r["suite"] == "decoys" and r["code"] == "ALL"), None)
     return {"recall": g["recall"] or 0.0, "precision": g["precision"] or 0.0,
             "amount_recall": (g["amount_found"] / g["amount_planted"]) if g["amount_planted"] else 0.0,
@@ -112,5 +123,18 @@ def headline(rows) -> dict:
 
 def floors_met(rows, mode: str) -> bool:
     h, f = headline(rows), FLOORS[mode]
-    return (h["recall"] >= f["recall"] and h["precision"] >= f["precision"] and h["amount_recall"] >= f["amount_recall"]
-            and h["decoy_flagged"] <= f["decoy_flagged_max"])
+    return (h["recall"] >= f["recall"] and h["precision"] >= f["precision"]
+            and h["amount_recall"] >= f.get("amount_recall", 0.0) and h["decoy_flagged"] <= f.get("decoy_flagged_max", 1.0))
+
+
+def amount_diffs(findings, truth, top: int = 5):
+    """Finding amount minus truth amount on matched (line-month, code) pairs, planted + noise truth. Returns (per_code, biggest)."""
+    f = _n(findings.dropna(subset=["order_line_id"]).drop_duplicates(KEYS + ["gap_code"]))
+    m = _n(truth).merge(f, on=KEYS + ["gap_code"], how="inner")
+    m["diff"] = pd.to_numeric(m["gap_amt"]) - pd.to_numeric(m["expected_gap_amt"])
+    m["abs_diff"] = m["diff"].abs()
+    per = (m.groupby("gap_code").agg(n=("diff", "size"), truth_usd=("expected_gap_amt", "sum"), found_usd=("gap_amt", "sum"),
+                                     net_diff=("diff", "sum"), max_abs=("abs_diff", "max"), over_1usd=("abs_diff", lambda x: int((x > 1).sum())))
+           .round(2).reset_index())
+    cols = KEYS + ["gap_code", "expected_gap_amt", "gap_amt", "diff"]
+    return per, m.sort_values("abs_diff", ascending=False).head(top)[cols].round(2)

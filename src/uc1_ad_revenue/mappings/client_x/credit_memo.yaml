@@ -1,0 +1,18 @@
+# client_x export -> credit_memo template
+target_template: credit_memo
+pattern: credit_memo*
+columns:
+  CM No: credit_memo_id
+  'Line #': order_line_id
+  Period: invoice_period
+  Issued: credit_date
+  Credit Amount: amount
+  Reverses CM: reverses_credit_memo_id
+strip_money:
+- amount
+date_formats:
+  invoice_period: '%d/%m/%Y'
+  credit_date: '%d/%m/%Y'
+casts:
+  amount: decimal
+drop_extra: true

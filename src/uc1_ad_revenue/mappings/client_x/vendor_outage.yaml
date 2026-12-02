@@ -1,0 +1,11 @@
+# client_x export -> vendor_outage template
+target_template: vendor_outage
+pattern: vendor_outage*
+columns:
+  Vendor: vendor
+  From: start_date
+  To: end_date
+date_formats:
+  start_date: '%d-%b-%Y'
+  end_date: '%d-%b-%Y'
+drop_extra: true

@@ -1,0 +1,3 @@
+# standard files -> vendor_outage template
+target_template: vendor_outage
+pattern: vendor_outage*

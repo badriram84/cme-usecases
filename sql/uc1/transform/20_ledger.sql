@@ -52,6 +52,52 @@ FROM m_invoice_lines
 WHERE match_status = 'matched'
 GROUP BY matched_order_line_id, trunc(period_start, 'MM');
 
+-- Contract terms in force for a month: the latest amendment per field effective on or before the first day of the month.
+CREATE OR REPLACE TEMP VIEW l_amend_latest AS
+SELECT f.order_line_id, f.ms, a.field, max_by(a.new_value, a.effective_date) AS new_value
+FROM l_flight_months f JOIN ${catalog}.${schema}.silver_io_amendment a ON a.order_line_id = f.order_line_id AND a.effective_date <= f.ms
+GROUP BY f.order_line_id, f.ms, a.field;
+
+CREATE OR REPLACE TEMP VIEW l_amend AS
+SELECT order_line_id, ms,
+       max(CASE WHEN field = 'billing_basis' THEN new_value END) AS basis,
+       CAST(max(CASE WHEN field = 'rate' THEN new_value END) AS DECIMAL(18,6)) AS gross_rate,
+       CAST(max(CASE WHEN field = 'commission' THEN new_value END) AS DECIMAL(9,6)) AS comm
+FROM l_amend_latest GROUP BY order_line_id, ms;
+
+-- Credit memos still standing: not themselves a reversal (re-bill) and not reversed by a later entry.
+CREATE OR REPLACE TEMP VIEW l_credit_active AS
+SELECT c.credit_memo_id, c.order_line_id, c.invoice_period, c.amount
+FROM ${catalog}.${schema}.silver_credit_memo c
+WHERE c.reverses_credit_memo_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM ${catalog}.${schema}.silver_credit_memo r WHERE r.reverses_credit_memo_id = c.credit_memo_id);
+
+-- Makegood cover per line-month: makegoods for that delivery month (shortfall_period; blank = any month) scheduled from the month start up to the makegood's window end (no window = open),
+-- and the standing credit memo amount linked to a makegood for that month.
+CREATE OR REPLACE TEMP VIEW l_mg_month AS
+SELECT f.order_line_id, f.ms,
+       COUNT(CASE WHEN COALESCE(m.shortfall_period, f.ms) = f.ms AND m.scheduled_date >= f.ms AND m.scheduled_date <= COALESCE(m.window_end_date, DATE'9999-12-31') THEN 1 END) AS n_in_window,
+       SUM(CASE WHEN ca.credit_memo_id IS NOT NULL AND ca.invoice_period = f.ms THEN ca.amount ELSE 0 END) AS credited_amt
+FROM l_flight_months f
+JOIN ${catalog}.${schema}.silver_makegoods m ON m.order_line_id = f.order_line_id
+LEFT JOIN l_credit_active ca ON ca.credit_memo_id = m.credit_memo_id
+GROUP BY f.order_line_id, f.ms;
+
+-- Days the verification vendor was down, and 1P / 3P units per line-month on the days outside any outage.
+CREATE OR REPLACE TEMP VIEW l_outage_days AS
+SELECT DISTINCT d FROM ${catalog}.${schema}.silver_vendor_outage LATERAL VIEW explode(sequence(start_date, end_date)) t AS d;
+
+CREATE OR REPLACE TEMP VIEW l_outage_month AS
+SELECT a.ad_server_line_id, trunc(a.`date`, 'MM') AS ms,
+       SUM(CASE WHEN o.d IS NULL THEN a.p1 END) AS served_ex_outage,
+       SUM(CASE WHEN o.d IS NULL THEN a.p3 END) AS measured_ex_outage,
+       SUM(CASE WHEN o.d IS NOT NULL THEN 1 ELSE 0 END) AS outage_days
+FROM (SELECT d1.ad_server_line_id, d1.`date`, d1.p1, v.measured_impressions AS p3
+      FROM (SELECT ad_server_line_id, `date`, SUM(impressions) AS p1 FROM ${catalog}.${schema}.silver_delivery_1p GROUP BY ad_server_line_id, `date`) d1
+      JOIN ${catalog}.${schema}.silver_verification_3p v ON v.ad_server_line_id = d1.ad_server_line_id AND v.`date` = d1.`date`) a
+LEFT JOIN l_outage_days o ON a.`date` = o.d
+GROUP BY a.ad_server_line_id, trunc(a.`date`, 'MM');
+
 -- Payments are applied to an invoice, so cash is spread over its lines pro rata to the billed amount.
 CREATE OR REPLACE TEMP VIEW l_paid_month AS
 SELECT l.matched_order_line_id AS order_line_id, trunc(l.period_start, 'MM') AS ms,
@@ -85,14 +131,15 @@ WITH w AS (
   FROM l_flight_months f
 ),
 b AS (
-  SELECT o.order_id, o.order_line_id, o.ad_server_line_id, w.ms, o.channel, o.billing_basis, o.guarantee_type,
-         o.unit_type, o.rate_type, o.gross_rate, COALESCE(o.agency_commission_pct, 0) AS comm,
+  SELECT o.order_id, o.order_line_id, o.ad_server_line_id, w.ms, o.channel, COALESCE(am.basis, o.billing_basis) AS billing_basis, o.guarantee_type,
+         o.unit_type, o.rate_type, COALESCE(am.gross_rate, o.gross_rate) AS gross_rate, COALESCE(am.comm, o.agency_commission_pct, 0) AS comm,
          o.booked_units AS booked_total, o.cancelled_date, o.cancellation_notice_days AS notice_days, w.flight_days,
          CAST(o.booked_units * CASE WHEN o.unit_type = 'spots' THEN w.overlap_days / w.flight_days
                                     ELSE (w.overlap_days / w.dim) / w.frac_total END AS DECIMAL(18,4)) AS booked_units,
-         CAST(o.gross_rate AS DOUBLE) / CASE WHEN o.rate_type = 'cpm' THEN 1000 ELSE 1 END
-           * (1 - COALESCE(o.agency_commission_pct, 0) / 100) AS net_unit
+         CAST(COALESCE(am.gross_rate, o.gross_rate) AS DOUBLE) / CASE WHEN o.rate_type = 'cpm' THEN 1000 ELSE 1 END
+           * (1 - COALESCE(am.comm, o.agency_commission_pct, 0) / 100) AS net_unit
   FROM w JOIN ${catalog}.${schema}.silver_orders o ON w.order_line_id = o.order_line_id
+  LEFT JOIN l_amend am ON w.order_line_id = am.order_line_id AND w.ms = am.ms
 ),
 u AS (
   SELECT b.*,
@@ -105,7 +152,10 @@ u AS (
          COALESCE(i.n_usage_lines, 0) > 0 AS has_usage_invoice,
          i.rate_used, i.comm_used, i.basis_used, i.invoice_id,
          COALESCE(pm.paid_alloc, 0) AS paid_alloc,
-         COALESCE(mg.n, 0) > 0 AS has_makegood,
+         COALESCE(mg.n_in_window, 0) > 0 AS has_makegood,
+         CAST(COALESCE(mg.credited_amt, 0) AS DECIMAL(18,2)) AS credited_amt,
+         COALESCE(fw.n, 0) > 0 AS has_fee_waiver,
+         ox.served_ex_outage, ox.measured_ex_outage, COALESCE(ox.outage_days, 0) AS outage_days,
          c.given_days, c.last_service_date,
          CASE WHEN c.notice_days IS NOT NULL AND c.given_days < c.notice_days
               THEN CAST(ROUND(b.booked_total * b.net_unit / b.flight_days * (c.notice_days - c.given_days), 2) AS DECIMAL(18,2))
@@ -116,8 +166,10 @@ u AS (
   LEFT JOIN l_spot_month sp ON b.order_line_id = sp.order_line_id AND b.ms = sp.ms
   LEFT JOIN l_inv_month i ON b.order_line_id = i.order_line_id AND b.ms = i.ms
   LEFT JOIN l_paid_month pm ON b.order_line_id = pm.order_line_id AND b.ms = pm.ms
-  LEFT JOIN (SELECT order_line_id, COUNT(*) AS n FROM ${catalog}.${schema}.silver_makegoods GROUP BY order_line_id) mg
-    ON b.order_line_id = mg.order_line_id
+  LEFT JOIN l_mg_month mg ON b.order_line_id = mg.order_line_id AND b.ms = mg.ms
+  LEFT JOIN (SELECT order_line_id, COUNT(*) AS n FROM ${catalog}.${schema}.silver_fee_waiver WHERE waiver_type = 'cancellation' GROUP BY order_line_id) fw
+    ON b.order_line_id = fw.order_line_id
+  LEFT JOIN l_outage_month ox ON b.ad_server_line_id = ox.ad_server_line_id AND b.ms = ox.ms
   LEFT JOIN l_cancel c ON b.order_line_id = c.order_line_id AND b.ms = c.stop_ms
   WHERE COALESCE(p1.served_units, d3.measured_units, sp.served_units) IS NOT NULL OR i.order_line_id IS NOT NULL
 )

@@ -1,0 +1,17 @@
+# client_x export -> io_amendment template
+target_template: io_amendment
+pattern: io_amendment*
+columns:
+  'Line #': order_line_id
+  Effective: effective_date
+  Field: field
+  Was: old_value
+  Now: new_value
+value_maps:
+  field:
+    Bill Basis: billing_basis
+    Rate: rate
+    Commission: commission
+date_formats:
+  effective_date: '%d/%m/%Y'
+drop_extra: true

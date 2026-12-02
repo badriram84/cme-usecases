@@ -1,0 +1,7 @@
+name: io_amendment
+columns:
+  - {name: order_line_id, type: string, required: true, description: Order line the amendment changes, example: ORD-1001-01}
+  - {name: effective_date, type: date, required: true, description: "Date the new term takes effect (applies to billing months starting on or after it)", example: "2027-02-01"}
+  - {name: field, type: string, required: true, allowed: [billing_basis, rate, commission], description: Contract term changed, example: rate}
+  - {name: old_value, type: string, description: Value before the amendment, example: "18.50"}
+  - {name: new_value, type: string, required: true, description: "Value after the amendment (1p, 3p, currency, a gross rate or a commission percent)", example: "16.00"}

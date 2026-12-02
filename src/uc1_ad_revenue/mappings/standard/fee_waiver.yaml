@@ -1,0 +1,3 @@
+# standard files -> fee_waiver template
+target_template: fee_waiver
+pattern: fee_waiver*

@@ -1,0 +1,5 @@
+name: fee_waiver
+columns:
+  - {name: order_line_id, type: string, required: true, description: Order line the waiver covers, example: ORD-1001-01}
+  - {name: waiver_type, type: string, required: true, allowed: [cancellation], description: Fee being waived, example: cancellation}
+  - {name: signed_date, type: date, required: true, description: Date the waiver was signed, example: "2027-02-10"}

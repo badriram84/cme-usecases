@@ -6,8 +6,13 @@ columns:
   'Line #': order_line_id
   Units Owed: units
   Run Date: scheduled_date
+  Window Ends: window_end_date
+  Credit Memo: credit_memo_id
+  Short Period: shortfall_period
 date_formats:
   scheduled_date: '%d/%m/%Y'
+  window_end_date: '%d/%m/%Y'
+  shortfall_period: '%d/%m/%Y'
 casts:
   units: decimal
 drop_extra: true

@@ -28,12 +28,16 @@ def result_rows(rows, mode) -> list[tuple]:
              nn(r["recall"]), nn(r["precision"]), r["amount_planted"], r["amount_found"]) for r in rows]
 
 
-def log_mlflow(spark, mode, rows, params) -> str:
+def log_mlflow(spark, mode, rows, params, job_run_id=None) -> str:
     """One experiment for UC1 scoring, one run per mode. The path is built from the current user at runtime (nothing in the repo)."""
     import mlflow
     user = spark.sql("SELECT current_user()").collect()[0][0]
     mlflow.set_experiment(f"/Users/{user}/{EXPERIMENT_NAME}")
-    with mlflow.start_run(run_name=mode):
+    if job_run_id:      # one MLflow run per Databricks job run: skip logging when a run with this tag exists
+        found = mlflow.search_runs(filter_string=f"tags.job_run_id = '{job_run_id}'", output_format="list")
+        if found:
+            return f"skipped (run {found[0].info.run_id} already has job_run_id {job_run_id})"
+    with mlflow.start_run(run_name=mode, tags={"job_run_id": str(job_run_id)} if job_run_id else None):
         mlflow.log_params({**params, "mode": mode, "hard_mode": mode == "hard"})
         for k, v in scoring.headline(rows).items():
             mlflow.log_metric(k, float(v))
@@ -48,14 +52,14 @@ def log_mlflow(spark, mode, rows, params) -> str:
         return mlflow.active_run().info.run_id
 
 
-def run(spark, catalog: str, schema: str, mode: str, params: dict | None = None) -> bool:
+def run(spark, catalog: str, schema: str, mode: str, params: dict | None = None, job_run_id=None) -> bool:
     fq = f"{catalog}.{schema}"
     q = lambda sql: spark.sql(sql).toPandas()
     findings = q(f"SELECT order_line_id, CAST(invoice_period AS STRING) AS invoice_period, gap_code, "
                  f"CAST(gap_amt AS DOUBLE) AS gap_amt, confidence FROM {fq}.gold_gap_findings")
     truth = q(f"SELECT order_line_id, CAST(invoice_period AS STRING) AS invoice_period, gap_code, "
               f"CAST(expected_gap_amt AS DOUBLE) AS expected_gap_amt, source FROM {fq}.truth_planted_gaps")
-    decoys = q(f"SELECT order_line_id, CAST(invoice_period AS STRING) AS invoice_period, looks_like_code "
+    decoys = q(f"SELECT decoy_id, order_line_id, CAST(invoice_period AS STRING) AS invoice_period, looks_like_code "
                f"FROM {fq}.truth_decoys_planted")
     ledger = q(f"SELECT order_line_id, CAST(invoice_period AS STRING) AS invoice_period, "
                f"CAST(billable_amt AS DOUBLE) AS billable_amt FROM {fq}.gold_revenue_ledger")
@@ -66,11 +70,14 @@ def run(spark, catalog: str, schema: str, mode: str, params: dict | None = None)
     import pandas as pd
     pd.set_option("display.width", 250)
     print(pd.DataFrame(rows).to_string(index=False))
+    per, biggest = scoring.amount_diffs(findings, truth)
+    print("-- finding $ minus truth $ per code (matched pairs)\n" + per.to_string(index=False))
+    print("-- 5 biggest per-finding $ differences\n" + biggest.to_string(index=False))
     h, fl = scoring.headline(rows), scoring.FLOORS[mode]
     ok = scoring.floors_met(rows, mode)
     print(f"mode={mode} {h} floors={fl}: {'FLOORS MET' if ok else 'FLOORS MISSED'}")
     try:
-        print("mlflow run:", log_mlflow(spark, mode, rows, params or {}))
+        print("mlflow run:", log_mlflow(spark, mode, rows, params or {}, job_run_id))
     except Exception as e:  # scoring must not fail because tracking is unavailable
         print("mlflow skipped:", repr(e)[:300])
     return ok
@@ -84,12 +91,13 @@ def main() -> None:
     p.add_argument("--hard-mode", choices=["true", "false"], default="false")
     p.add_argument("--gen-scale", default="full")
     p.add_argument("--as-of-date", default="latest")
+    p.add_argument("--job-run-id", default=None, help="Databricks job run id (tags the MLflow run)")
     a = p.parse_args()
     from pyspark.sql import SparkSession
     mode = "hard" if a.hard_mode == "true" else "clean"
     params = {"gen_scale": a.gen_scale, "seed": int(yaml.safe_load(GEN_YAML.read_text(encoding="utf-8"))["seed"]),
               "as_of_date": a.as_of_date}
-    if not run(SparkSession.builder.getOrCreate(), a.catalog, a.schema, mode, params):
+    if not run(SparkSession.builder.getOrCreate(), a.catalog, a.schema, mode, params, a.job_run_id if a.job_run_id and "{" not in a.job_run_id else None):
         raise SystemExit(1)  # job shows as failed when floors are missed
 
 

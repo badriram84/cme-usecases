@@ -1,0 +1,5 @@
+name: vendor_outage
+columns:
+  - {name: vendor, type: string, required: true, description: Verification vendor that had the outage, example: Probelab Verification}
+  - {name: start_date, type: date, required: true, description: First day of the outage, example: "2027-02-10"}
+  - {name: end_date, type: date, required: true, description: Last day of the outage, example: "2027-02-16"}

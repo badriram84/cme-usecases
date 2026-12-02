@@ -1,0 +1,5 @@
+# standard files -> credit_memo template
+target_template: credit_memo
+pattern: credit_memo*
+casts:
+  amount: decimal
