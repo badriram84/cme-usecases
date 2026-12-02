@@ -38,3 +38,4 @@ Two use cases on Databricks sharing one core library:
 - Mapping step order (core/reader): rename, defaults, strip_money, value_maps, date_formats, casts, drop_extra. Integer columns with thousands separators go under `strip_money`.
 - Findings: rules write findings only for amber, red or overpaid; green is never a finding. Overpaid is never recoverable (recoverable amount 0).
 - Schema changes go in new numbered SQL files under `sql/uc1/ddl` (or `sql/uc5/ddl`) as ALTER statements; never drop tables that may hold data.
+- DDL runner: each numbered file runs once and is recorded in `<schema>._ddl_applied` (name, checksum). Never edit an applied file (a changed checksum fails the setup job); add a new numbered file.

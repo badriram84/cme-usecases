@@ -47,15 +47,17 @@ def backtest(cells_by_d: dict, comp: cmp_mod.Comparables, actual: pd.DataFrame) 
 
 
 def choose_method(cfg: dict, ai_bt: dict | None, cmp_bt: dict) -> tuple[str, str]:
-    d = cfg["decision_days_out"]
+    """ai_forecast first. It is kept only if, at every backtest day, its MAPE is within ai_max_mape_ratio of the comparables'."""
     if "ai_forecast" not in cfg["method_preference"]:
         return cmp_mod.METHOD, "ai_forecast not preferred"
     if ai_bt is None:
         return cmp_mod.METHOD, "ai_forecast did not run"
-    ratio = ai_bt[d]["mape"] / cmp_bt[d]["mape"] if cmp_bt[d]["mape"] else float("inf")
-    if ratio <= cfg["ai_max_mape_ratio"]:
-        return ai_mod.METHOD, f"ai_forecast MAPE at {d} days is {ratio:.2f}x the comparables (limit {cfg['ai_max_mape_ratio']})"
-    return cmp_mod.METHOD, f"ai_forecast MAPE at {d} days is {ratio:.2f}x the comparables, above the limit {cfg['ai_max_mape_ratio']}"
+    ratios = {d: (ai_bt[d]["mape"] / cmp_bt[d]["mape"] if cmp_bt[d]["mape"] else float("inf")) for d in cfg["backtest_days_out"]}
+    worst_d = max(ratios, key=ratios.get)
+    detail = ", ".join(f"{d}d {ratios[d]:.2f}x" for d in sorted(ratios, reverse=True))
+    if ratios[worst_d] <= cfg["ai_max_mape_ratio"]:
+        return ai_mod.METHOD, f"ai_forecast MAPE vs comparables: {detail} (limit {cfg['ai_max_mape_ratio']}x at every point)"
+    return cmp_mod.METHOD, f"ai_forecast MAPE vs comparables: {detail}; worse than the limit {cfg['ai_max_mape_ratio']}x at {worst_d} days"
 
 
 def run_ai(spark, catalog, schema, warehouse_id, w, cfg, days, by_d, events) -> dict:

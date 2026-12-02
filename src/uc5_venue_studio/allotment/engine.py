@@ -4,8 +4,8 @@ Actions: hold | rescale | release_holds (with a date) | allot_partner (qty, floo
 Rules (thresholds in config/uc5/allotment.yaml), first match wins:
   1. nothing left to sell (sold out)            -> no row: no action on a sold-out section
   2. unsold p80 == 0 (sells out even cautiously) -> hold
-  3. unsold p50 >= act share of seats:  holds in the section -> release_holds by decision date + notice days
-                                         no holds              -> allot_partner of the p50 unsold, at or above the floor
+  3. unsold p50 >= act share of seats:  holds cover enough of it -> release_holds by decision date + notice days
+                                         otherwise              -> allot_partner of the p50 unsold, at or above the floor
   4. unsold p80 >= rescale share and the price signal says decrease -> rescale
   5. otherwise hold
 Accessible and companion seats are never in these counts (they are locked); every row for a section that has them says
@@ -49,7 +49,7 @@ def decide(r: dict, cfg: dict, days_out: int) -> dict | None:
         codes.append("SELLS_OUT_P80")
     elif u50 >= cfg["unsold_share_act"] * seats and u50 >= cfg["min_qty"]:
         codes.append("UNSOLD_P50_HIGH")
-        if held > 0:
+        if held > 0 and held >= cfg["release_cover_share"] * u50:
             action, qty = "release_holds", min(held, max(u50, cfg["min_qty"]))
             by = decision + timedelta(days=cfg["release_notice_days"])
             codes.append("HOLDS_AVAILABLE")

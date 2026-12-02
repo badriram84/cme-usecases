@@ -298,10 +298,12 @@ def test_ai_allocation_never_exceeds_seats_left_and_keeps_p80_below_p50():
 def test_method_choice_prefers_ai_forecast_unless_much_worse():
     from uc5_venue_studio.jobs.forecast import choose_method
     cfg = cmp_mod.load_forecast_config()
-    d = cfg["decision_days_out"]
-    cmp_bt = {d: {"mape": 0.02}}
-    assert choose_method(cfg, {d: {"mape": 0.025}}, cmp_bt)[0] == "ai_forecast"
-    assert choose_method(cfg, {d: {"mape": 0.08}}, cmp_bt)[0] == "comparables_pace_curve"
+    days = cfg["backtest_days_out"]
+    cmp_bt = {d: {"mape": 0.02} for d in days}
+    assert choose_method(cfg, {d: {"mape": 0.025} for d in days}, cmp_bt)[0] == "ai_forecast"
+    worse_at_30 = {**{d: {"mape": 0.02} for d in days}, 30: {"mape": 0.07}}
+    method, why = choose_method(cfg, worse_at_30, cmp_bt)
+    assert method == "comparables_pace_curve" and "30 days" in why           # one bad point is enough to fall back
     assert choose_method(cfg, None, cmp_bt)[0] == "comparables_pace_curve"
 
 
@@ -341,18 +343,20 @@ def test_allotment_partner_floor_never_below_deal_minimum_and_jurisdiction_cap()
 
 
 def test_allotment_release_holds_has_a_date_and_accessible_seats_stay_locked():
-    r = allot.decide(_sec(held_seats=30, forecast_p50=100, forecast_p80=90), A, 14)
+    r = allot.decide(_sec(held_seats=60, forecast_p50=100, forecast_p80=90), A, 14)
     assert r["action"] == "release_holds" and r["by_date"] == date(2027, 6, 16) + pd.Timedelta(days=0).to_pytimedelta() + \
         pd.Timedelta(days=A["release_notice_days"]).to_pytimedelta()
-    assert r["qty"] <= 30 and "ADA_LOCKED" in r["reason_codes"]
+    assert r["qty"] <= 60 and "ADA_LOCKED" in r["reason_codes"]
     assert r["qty"] <= r["seats_left"]                         # counts never include the locked accessible seats
     assert "ADA_LOCKED" not in allot.decide(_sec(ada_seats=0, forecast_p50=100, forecast_p80=90), A, 14)["reason_codes"]
 
 
 def test_allotment_rescale_needs_a_decrease_signal():
-    r = allot.decide(_sec(forecast_p50=185, forecast_p80=165, direction="decrease"), A, 14)
+    r = allot.decide(_sec(forecast_p50=150, forecast_p80=110, direction="decrease"), A, 14)
     assert r["action"] == "rescale" and "PRICE_SIGNAL_DECREASE" in r["reason_codes"]
-    assert allot.decide(_sec(forecast_p50=185, forecast_p80=165), A, 14)["action"] == "hold"
+    assert allot.decide(_sec(forecast_p50=150, forecast_p80=110), A, 14)["action"] == "hold"
+    few = allot.decide(_sec(held_seats=10, forecast_p50=100, forecast_p80=90), A, 14)   # holds cover too little of the unsold seats
+    assert few["action"] == "allot_partner"
 
 
 def test_allotment_board_end_to_end_on_the_small_season(season, pace):
