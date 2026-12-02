@@ -1,6 +1,6 @@
 -- overpaid: cash applied to an invoice is more than the invoice total (paid_vs_billed band: shortfall percent below overpaid_if_below).
 -- Checked per invoice (payments are applied to invoices) and attributed to the invoice's largest matched usage line. Never recoverable.
--- gap_code is 'overpaid' (allowed by sql/uc1/ddl/90_gap_code_overpaid.sql). Placeholders: ${catalog}, ${schema}, ${paid_overpaid_below}.
+-- gap_code is 'overpaid' (allowed by sql/uc1/ddl/90_constraint_fixes.sql). Placeholders: ${catalog}, ${schema}, ${paid_overpaid_below}.
 
 DELETE FROM ${catalog}.${schema}.gold_gap_findings WHERE gap_code = 'overpaid';
 

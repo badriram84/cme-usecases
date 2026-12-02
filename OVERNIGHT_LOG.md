@@ -131,3 +131,10 @@ Gold tables in cme_uc1 are still empty (no detector yet).
 - Lakebase user removed from config/dev.yaml and the log. Resolution: `--user`, env CME_LAKEBASE_USER, else the current Databricks user. Bundle variable `lakebase_user` (default `${workspace.current_user.userName}`) is passed to uc5_lakebase_check as `--user`.
 - psycopg[binary] added to dev dependencies. uc1_generate runs sql/uc1/load/05_dq_checks.sql on the staged frames before loading: any null placement_id in delivery_1p fails the batch with nothing loaded.
 - Tests: 109 passed, 1 skipped.
+
+## U1-2 ledger, gap rules, scoring (branch u1-2-ledger, not pushed)
+- Job uc1_build runs sql/uc1/transform/10_match, 20_ledger, sql/uc1/rules/*.sql (L1, L2, L3, L4, L6, L10, L11, L12, overpaid), 30_priority. Thresholds come from config/uc1/tolerance_bands.yaml as SQL parameters.
+- Job uc1_score writes workspace.cme_uc1.eval_results. Result on --small data (1 build+score run, no rule iterations needed): 50 planted, 50 found, 50 true positives; recall 100%, precision 100%; found amounts equal planted amounts per code.
+- DDL: 90_constraint_fixes.sql (gap_code 'overpaid' allowed; ledger gap_code/status may be null, a CHECK that evaluates to null counts as a violation), 95_eval_results.sql.
+- Databricks runs: uc1_setup 2, uc1_generate 1, uc1_build 3 (1st failed on the null CHECK, 2nd after fix SUCCESS plus the 3rd identical), uc1_score 1.
+- Reconciliation: ledger billed + unmatched invoice lines = total invoiced (3,792,831.71).
