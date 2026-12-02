@@ -415,3 +415,18 @@ def test_ledger_narrow_constraint_file_not_rerun_after_backfill():
     run_ddl(sp, "c", "s", DDL_DIR)
     assert not any("ADD CONSTRAINT" in s or "DROP CONSTRAINT" in s for s in sp.executed)
     assert {r["file_name"] for r in sp.ledger} >= {"30_constraints.sql", "90_constraint_fixes.sql"}
+
+
+def test_ledger_missing_constraint_only_latest_version_is_added():
+    """A schema left half-fixed by an old failed run: gap-code constraint missing. The narrow 30/90 versions are not
+    re-added (later files replace them); only the file that carries the final version runs."""
+    from core.ddl import run_ddl
+    tables = {"silver_orders", "gold_gap_findings", "gold_revenue_ledger", "eval_results", "truth_planted_gaps",
+              "silver_delivery_1p", "silver_invoices", "silver_as_run", "silver_payments", "silver_makegoods",
+              "silver_verification_3p", "silver_mapping_queue"}
+    sp = LedgerSpark(tables=tables, constraints=["findings_band_ck", "ledger_status_ck"],
+                     columns=["placement_id", "gross_rate", "inferred_match"])
+    run_ddl(sp, "c", "s", DDL_DIR)
+    adds = [s for s in sp.executed if "ADD CONSTRAINT" in s]
+    assert adds and all("RLIKE" in s for s in adds)
+    assert {r["file_name"] for r in sp.ledger} >= {"30_constraints.sql", "90_constraint_fixes.sql"}

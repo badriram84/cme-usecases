@@ -58,7 +58,7 @@ def _constraints(spark, table) -> set[str]:
             if str(r["key"]).startswith("delta.constraints.")}
 
 
-def effect_present(spark, stmt: str, catalog: str, schema: str, tables: set[str]):
+def effect_present(spark, stmt: str, catalog: str, schema: str, tables: set[str], later: frozenset = frozenset()):
     """Is the effect of one DDL statement already in the schema? True / False, or None when it cannot be checked
     (drops-if-exists, TBLPROPERTIES and ALTER COLUMN have nothing to check; other statements are unknown)."""
     if re.match(r"ALTER\s+TABLE\s+\S+\s+(DROP\s+CONSTRAINT\s+IF\s+EXISTS|SET\s+TBLPROPERTIES|ALTER\s+COLUMN)", stmt, re.I):
@@ -68,7 +68,10 @@ def effect_present(spark, stmt: str, catalog: str, schema: str, tables: set[str]
         return m.group(1).lower() in tables
     m = re.match(r"ALTER\s+TABLE\s+(\S+)\s+ADD\s+CONSTRAINT\s+`?(\w+)`?", stmt, re.I)
     if m:
-        return m.group(1).split(".")[-1].lower() in tables and m.group(2).lower() in _constraints(spark, m.group(1))
+        key = (m.group(1).split(".")[-1].lower(), m.group(2).lower())
+        if key in later:
+            return key[0] in tables  # a later file replaces this constraint: only the table has to exist
+        return key[0] in tables and key[1] in _constraints(spark, m.group(1))
     m = re.match(r"ALTER\s+TABLE\s+(\S+)\s+ADD\s+COLUMNS?\s*\(?\s*`?(\w+)`?", stmt, re.I)
     if m:
         return m.group(1).split(".")[-1].lower() in tables and m.group(2).lower() in _columns(spark, m.group(1))
@@ -78,9 +81,16 @@ def effect_present(spark, stmt: str, catalog: str, schema: str, tables: set[str]
     return False  # unknown kind of statement: run the file (it must be safe to re-run)
 
 
-def _file_already_in_effect(spark, stmts, catalog, schema) -> bool:
+_ADD_CK = re.compile(r"ALTER\s+TABLE\s+(\S+)\s+ADD\s+CONSTRAINT\s+`?(\w+)`?", re.I)
+
+
+def _constraint_keys(stmts) -> set:
+    return {(m.group(1).split(".")[-1].lower(), m.group(2).lower()) for m in map(_ADD_CK.match, stmts) if m}
+
+
+def _file_already_in_effect(spark, stmts, catalog, schema, later=frozenset()) -> bool:
     tables = _tables(spark, catalog, schema)
-    checks = [effect_present(spark, s, catalog, schema, tables) for s in stmts]
+    checks = [effect_present(spark, s, catalog, schema, tables, later) for s in stmts]
     return all(c is not False for c in checks) and any(c is True for c in checks)
 
 
@@ -108,7 +118,15 @@ def run_ddl(spark, catalog: str, schema: str, ddl_dir) -> list[str]:
               "(file_name STRING, checksum STRING, applied_at TIMESTAMP) "
               "COMMENT 'DDL files already applied by the setup job; one row per file.'")
     ledger = _read_ledger(spark, catalog, schema)
-    backfill = not ledger
+    parsed = {f.name: load_statements(f, values) for f in files}
+    if not ledger:  # first run with the ledger: record the files whose effect is already in the schema
+        for i, f in enumerate(files):
+            later = frozenset().union(*[_constraint_keys(parsed[g.name]) for g in files[i + 1:]])
+            if _file_already_in_effect(spark, parsed[f.name], catalog, schema, later):
+                print(f"{f.name}: effect already present, recorded as applied (backfill)")
+                digest = file_checksum(f)
+                _record(spark, catalog, schema, f.name, digest)
+                ledger[f.name] = digest
     for f in files:
         digest = file_checksum(f)
         if f.name in ledger:
@@ -117,11 +135,7 @@ def run_ddl(spark, catalog: str, schema: str, ddl_dir) -> list[str]:
                                    f"file {digest[:12]}). Do not edit applied files: add a new numbered file.")
             print(f"{f.name}: already applied, skipped")
             continue
-        stmts = load_statements(f, values)
-        if backfill and _file_already_in_effect(spark, stmts, catalog, schema):
-            print(f"{f.name}: effect already present, recorded as applied (backfill)")
-            _record(spark, catalog, schema, f.name, digest)
-            continue
+        stmts = parsed[f.name]
         print(f"{f.name}: {len(stmts)} statements")
         for s in stmts:
             try:
