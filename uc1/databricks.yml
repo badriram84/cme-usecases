@@ -30,6 +30,9 @@ variables:
   gen_scale:
     description: "Synthetic data size for uc1_generate: full or small (10%)"
     default: full
+  hard_mode:
+    description: "UC1 hard-mode data and scoring: true or false (false = clean regression baseline)"
+    default: "false"
   llm_small:
     description: Small LLM serving endpoint
     default: databricks-gpt-oss-20b

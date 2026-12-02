@@ -1,6 +1,9 @@
 # UC1 synthetic data generator. All names are invented; all numbers are synthetic.
 # `full` holds the targets for the full quarter; `--small` multiplies counts by small_scale.
 seed: 20270101
+# false = clean data (the regression baseline, must score 100%). true = adds the hard-mode noise, edge bands and decoys below.
+# Overridden by the uc1_generate job parameter hard_mode.
+hard_mode: false
 small_scale: 0.1
 period: {start: "2027-01-01", end: "2027-03-31"}
 
@@ -34,3 +37,10 @@ planted:
   # Short pays: cash below the invoice total by 0.3-6% (so some are amber, shortfall <= 1%, and some red). min_invoice_total keeps the
   # smallest short (0.3% of 500 = 1.50) above the $1 rounding tolerance. Count is not scaled; drawn after all other payment draws.
   underpaid: {count_min: 3, count_max: 5, pct_min: 0.3, pct_max: 6.0, min_invoice_total: 500}
+
+# Hard mode only. Edge bands around the 10% 1P-vs-3P contract trigger, as shares of eligible digital line-months.
+hard:
+  edge_noise_share: 0.06      # 1P/3P gap in edge_noise_band: normal noise, must NOT be flagged
+  edge_noise_band: [9.0, 9.9]
+  edge_l3_share: 0.03         # 1P/3P gap in edge_l3_band: real L3 gaps, planted
+  edge_l3_band: [10.1, 11.0]

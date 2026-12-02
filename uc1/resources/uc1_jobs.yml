@@ -68,6 +68,8 @@ resources:
               - raw
               - --scale
               - ${var.gen_scale}
+              - --hard-mode
+              - ${var.hard_mode}
 
     uc1_build:
       name: uc1_build
@@ -100,6 +102,7 @@ resources:
             environment_version: "3"
             dependencies:
               - pyyaml
+              - mlflow-skinny
       tasks:
         - task_key: score
           environment_key: default
@@ -110,3 +113,9 @@ resources:
               - ${var.catalog}
               - --schema
               - ${var.schema}
+              - --hard-mode
+              - ${var.hard_mode}
+              - --gen-scale
+              - ${var.gen_scale}
+              - --as-of-date
+              - ${var.as_of_date}

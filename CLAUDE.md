@@ -28,6 +28,9 @@ Two use cases on Databricks sharing one core library:
 - Validate / deploy / run: from the use case's own folder (`cd uc1` or `cd uc5`):
   `databricks bundle validate|deploy -t dev --profile cme-free`, `databricks bundle run -t dev --profile cme-free <job>`
 
+- The IDE Databricks bundle panel works only when uc1/ or uc5/ is opened as its own folder; the repo root has no databricks.yml.
+- Truth comes from generator parameters, never from engine output; floors are set before a run.
+
 ## Layout
 - `uc1/databricks.yml`, `uc1/resources/*.yml` (bundle cme_uc1_ad_revenue) and `uc5/databricks.yml`, `uc5/resources/*.yml` (bundle cme_uc5_venue_studio): bundles and jobs
 - `src/<pkg>/jobs/*.py`: job entry points

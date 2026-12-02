@@ -27,6 +27,8 @@ def write_all(ds, root) -> dict:
         messy.write_files(messy.make_messy(df, recipes[name]), cx)
     shutil.copyfile(RECIPE, cx / "client_x_recipe.yaml")
     truth_path = ds.truth.save(root / "truth" / "planted_gaps.csv")
+    (root / "truth").mkdir(parents=True, exist_ok=True)
+    ds.decoys.to_csv(root / "truth" / "decoys_planted.csv", index=False)
     pdfs = write_station_pdfs(ds.station_invoices, root / "pdf")
     return {"standard": std, "client_x": cx, "truth": truth_path, "pdfs": pdfs}
 

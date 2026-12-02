@@ -59,21 +59,23 @@ def test_jobs_are_in_the_bundle():
     assert "uc1_build:" in res and "jobs/build.py" in res and "uc1_score:" in res and "jobs/score.py" in res
 
 
-def test_score_rows_and_targets():
+def test_score_rows_and_floors():
+    from uc1_ad_revenue import scoring
     truth = pd.DataFrame({"order_line_id": ["A", "B", "C"], "invoice_period": ["2027-01-01"] * 3,
-                          "gap_code": ["L1", "L1", "overpaid"], "expected_gap_amt": [10.0, 20.0, 5.0]})
+                          "gap_code": ["L1", "L1", "overpaid"], "expected_gap_amt": [10.0, 20.0, 5.0], "source": ["planted"] * 3})
     found = pd.DataFrame({"order_line_id": ["A", "B", "C", "D"], "invoice_period": ["2027-01-01"] * 4,
-                          "gap_code": ["L1", "L1", "overpaid", "L2"], "gap_amt": [9.0, 21.0, 5.0, 1.0]})
-    per, overall = score.score_frames(found, truth)
-    rows = score.result_rows(per, overall)
-    assert [r[0] for r in rows] == ["L1", "L2", "overpaid", "ALL"]
-    l2 = rows[1]
-    assert l2[1:4] == (0, 1, 0) and l2[4] is None and l2[5] == 0.0   # nothing planted: recall None, precision 0
-    all_ = rows[-1]
-    assert all_[1:4] == (3, 4, 3) and all_[4] == 1.0 and all_[5] == 0.75
-    assert not score.targets_met(overall)
-    assert score.targets_met({"recall": 0.95, "precision": 0.85})
-
+                          "gap_code": ["L1", "L1", "overpaid", "L2"], "gap_amt": [9.0, 21.0, 5.0, 1.0], "confidence": [0.9] * 4})
+    none = pd.DataFrame(columns=["order_line_id", "invoice_period", "looks_like_code"])
+    ledger = pd.DataFrame({"order_line_id": ["A"], "invoice_period": ["2027-01-01"], "billable_amt": [100.0]})
+    rows = scoring.score_all(found, truth, none, ledger)
+    out = score.result_rows(rows, "clean")
+    assert all(r[0] == "clean" for r in out)
+    all_ = next(r for r in rows if r["suite"] == "gaps" and r["code"] == "ALL")
+    assert (all_["planted"], all_["found"], all_["true_positives"]) == (3, 4, 3) and all_["precision"] == 0.75
+    assert not scoring.floors_met(rows, "hard")
+    ok = [r for r in rows if not (r["suite"] == "gaps" and r["code"] == "ALL")]
+    ok.append({**all_, "precision": 0.85, "recall": 0.9, "amount_planted": 10, "amount_found": 10})
+    assert scoring.floors_met(ok, "hard") and not scoring.floors_met(ok, "clean")
 
 # ---- U1-2.1 -----------------------------------------------------------------------------------------------------
 

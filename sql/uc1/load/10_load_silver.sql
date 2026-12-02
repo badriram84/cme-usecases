@@ -109,5 +109,9 @@ SELECT
   CAST(invoice_period AS DATE) AS invoice_period,
   gap_code,
   CAST(expected_gap_amt AS DECIMAL(18,2)) AS expected_gap_amt,
-  description
+  description,
+  COALESCE(source, 'planted') AS source
 FROM stg_truth;
+
+INSERT OVERWRITE ${catalog}.${schema}.truth_decoys_planted
+SELECT decoy_id, order_line_id, CAST(invoice_period AS DATE), looks_like_code, why_legit FROM stg_decoys;

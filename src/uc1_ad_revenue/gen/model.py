@@ -39,17 +39,24 @@ PRODUCTS = {"linear": ["Prime 30s", "Daytime 15s", "Fringe 30s", "Morning Show 3
             "ctv": ["Prime Pod 30s", "Sports Pod 15s", "Premiere Takeover", "Streaming Mid-roll"],
             "digital_video": ["Pre-roll 15s", "Outstream", "Mid-roll 30s", "Homepage Video"]}
 TABLES = ["orders", "delivery_1p", "verification_3p", "as_run", "invoices", "payments", "makegoods"]
-TRUTH_COLUMNS = ["order_line_id", "invoice_period", "gap_code", "expected_gap_amt", "description"]
+TRUTH_COLUMNS = ["order_line_id", "invoice_period", "gap_code", "expected_gap_amt", "description", "source"]
+DECOY_COLUMNS = ["decoy_id", "order_line_id", "invoice_period", "looks_like_code", "why_legit"]
 
 
 class PlantedGaps(TruthWriter):
-    """core.gen.TruthWriter with the planted_gaps.csv column names."""
+    """core.gen.TruthWriter with the planted_gaps.csv column names. source is 'planted' (the generator put the gap there)
+    or 'noise' (normal noise alone crosses a contract threshold; reported, never counted as a planted gap)."""
+
+    def add_noise(self, issue_type: str, keys: dict, expected_amount: float, description: str = ""):
+        self.add(issue_type, keys, expected_amount, description)
+        self.rows[-1]["source"] = "noise"
 
     def to_frame(self) -> pd.DataFrame:
         df = super().to_frame()
         if df.empty:
             return pd.DataFrame(columns=TRUTH_COLUMNS)
         df = df.rename(columns={"issue_type": "gap_code", "expected_amount": "expected_gap_amt"})
+        df["source"] = df["source"].fillna("planted") if "source" in df.columns else "planted"
         return df[TRUTH_COLUMNS]
 
 
@@ -57,13 +64,15 @@ class PlantedGaps(TruthWriter):
 class Dataset:
     tables: dict
     truth: PlantedGaps
+    decoys: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=DECOY_COLUMNS))
     station_invoices: list = field(default_factory=list)
     cfg: dict = field(default_factory=dict)
     stats: dict = field(default_factory=dict)
 
 
-def load_gen_config(path=None, small: bool = False) -> dict:
+def load_gen_config(path=None, small: bool = False, hard_mode=None) -> dict:
     cfg = yaml.safe_load(Path(path or CONFIG_PATH).read_text(encoding="utf-8"))
+    cfg["hard_mode"] = bool(cfg.get("hard_mode", False) if hard_mode is None else hard_mode)
     scale = cfg["small_scale"] if small else 1.0
     fixed = set(cfg.get("fixed", []))
     cfg["targets"] = {k: (v if k in fixed else max(1, int(round(v * scale))))
@@ -451,6 +460,61 @@ def _plant_all(cfg, rng, lms, truth):
                f"({lm['ref']})") + f" on invoice line for {_fmt(lm['ms'])}")
 
 
+# --------------------------------------------------------------------------- hard mode
+def _set_p1_gap(lm, g):
+    """Set the first-party count so (1P - 3P) / 1P = g; a 1P-basis line is billed on the new count."""
+    lm["d1"] = int(round(lm["d3"] / (1 - g)))
+    if lm["line"]["billing_basis"] == "1p":
+        lm["billed_units"] = lm["d1"]
+    _reprice(lm)
+
+
+def _apply_hard(cfg, lms, truth) -> dict:
+    """Hard mode only. Own rng (seed + 101), so clean mode draws are untouched. Two edge bands around the 10% 1P-vs-3P trigger:
+    9.0-9.9% is normal noise (must not be flagged); 10.1-11% is a real L3 gap (planted, computed from these parameters)."""
+    h = cfg["hard"]
+    rng = coregen.make_rng(int(cfg["seed"]) + 101)
+    pool = [lm for lm in lms if lm["line"]["channel"] != "linear" and _plain(lm)
+            and lm["line"]["billing_basis"] != "currency" and lm["d3"]]
+    order = [int(i) for i in rng.permutation(len(pool))]
+    n_noise = int(round(h["edge_noise_share"] * len(pool)))
+    n_l3 = int(round(h["edge_l3_share"] * len(pool)))
+    for i in order[:n_noise]:
+        lm = pool[i]
+        lm["used"] = True
+        _set_p1_gap(lm, float(rng.uniform(*h["edge_noise_band"])) / 100)
+    for i in order[n_noise:n_noise + n_l3]:
+        lm = pool[i]
+        g = float(rng.uniform(*h["edge_l3_band"])) / 100
+        lm["used"] = True
+        _set_p1_gap(lm, g)
+        l = lm["line"]
+        truth.add("L3", {"order_line_id": l["order_line_id"], "invoice_period": lm["ms"].isoformat()},
+                  round(_net(lm["d1"] - lm["d3"], l["gross_rate"], l["rate_type"], l["comm"]), 2),
+                  f"First-party count {100 * g:.1f}% above third-party in {_fmt(lm['ms'])} (edge band)")
+    return {"edge_noise_lines": n_noise, "edge_l3_planted": n_l3}
+
+
+def _noise_self_check(lms, truth) -> int:
+    """Generator checks its own output: a line nothing was planted on whose normal noise alone crosses a contract threshold
+    (L3: 1P/3P gap over 10%; L1: guaranteed shortfall beyond rounding) is written to truth with source = noise."""
+    n = 0
+    for lm in lms:
+        l = lm["line"]
+        if lm["used"] or l["special"] is not None or lm["d1"] is None or l["channel"] == "linear":
+            continue
+        key = {"order_line_id": l["order_line_id"], "invoice_period": lm["ms"].isoformat()}
+        net = lambda u: round(_net(u, l["gross_rate"], l["rate_type"], l["comm"]), 2)
+        if lm["d1"] and (lm["d1"] - lm["d3"]) / lm["d1"] > 0.10:
+            truth.add_noise("L3", key, net(lm["d1"] - lm["d3"]), "Normal noise alone gives a 1P/3P gap over 10%")
+            n += 1
+        delivered = lm["d1"] if l["billing_basis"] == "1p" else lm["d3"]
+        if l["guarantee_type"] == "guaranteed" and l["cancelled_date"] is None and lm["booked"] - delivered > 1                 and delivered < lm["booked"]:
+            truth.add_noise("L1", key, net(lm["booked"] - delivered), "Normal noise alone leaves a guaranteed line short")
+            n += 1
+    return n
+
+
 # --------------------------------------------------------------------------- tables
 def _orders_frame(lines):
     cols = ["order_id", "order_line_id", "advertiser_id", "advertiser_name", "agency_id", "agency_name",
@@ -658,6 +722,8 @@ def build_dataset(cfg: dict) -> Dataset:
     lms = _build_line_months(cfg, rng, months, lines)
     truth = PlantedGaps()
     _plant_all(cfg, rng, lms, truth)
+    hard_stats = _apply_hard(cfg, lms, truth) if cfg["hard_mode"] else {}
+    n_noise_truth = _noise_self_check(lms, truth)
 
     orders = _orders_frame(lines)
     d1, d3 = _delivery_frames(cfg, rng, lms)
@@ -668,6 +734,8 @@ def build_dataset(cfg: dict) -> Dataset:
               "invoices": inv, "payments": pay, "makegoods": mgs}
 
     tf = truth.to_frame()
+    tf_noise = tf[tf["source"] == "noise"]
+    tf = tf[tf["source"] == "planted"]
     gaps = tf[~tf["gap_code"].isin(["overpaid", "underpaid"])]
     billed = float(inv["billed_amount"].sum())
     stats = {"rows": {k: len(v) for k, v in tables.items()}, "billed_total": round(billed, 2),
@@ -675,6 +743,7 @@ def build_dataset(cfg: dict) -> Dataset:
              "planted_pct": round(100 * float(gaps["expected_gap_amt"].sum()) / billed, 3),
              "overpaid_total": round(float(tf.loc[tf["gap_code"] == "overpaid", "expected_gap_amt"].sum()), 2),
              "underpaid_total": round(float(tf.loc[tf["gap_code"] == "underpaid", "expected_gap_amt"].sum()), 2),
+             "hard_mode": cfg["hard_mode"], **hard_stats, "noise_truth_rows": n_noise_truth,
              "truth_rows": len(tf), "truth_codes": sorted(tf["gap_code"].unique())}
     ds = Dataset(tables=tables, truth=truth, cfg=cfg, stats=stats)
     ds.station_invoices = _station_invoices(cfg, as_run, lms, cfg["targets"]["station_pdfs"])
