@@ -60,9 +60,9 @@ def _constraints(spark, table) -> set[str]:
 
 def effect_present(spark, stmt: str, catalog: str, schema: str, tables: set[str]):
     """Is the effect of one DDL statement already in the schema? True / False, or None when it cannot be checked
-    (DROP ... IF EXISTS has nothing to check; other statements are unknown)."""
-    if re.match(r"ALTER\s+TABLE\s+\S+\s+DROP\s+CONSTRAINT\s+IF\s+EXISTS", stmt, re.I):
-        return None
+    (drops-if-exists, TBLPROPERTIES and ALTER COLUMN have nothing to check; other statements are unknown)."""
+    if re.match(r"ALTER\s+TABLE\s+\S+\s+(DROP\s+CONSTRAINT\s+IF\s+EXISTS|SET\s+TBLPROPERTIES|ALTER\s+COLUMN)", stmt, re.I):
+        return None  # nothing to check: drops-if-exists, properties, comments and defaults are safe to repeat
     m = re.match(r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:\S+\.)?(\w+)\s*\(", stmt, re.I)
     if m:
         return m.group(1).lower() in tables
