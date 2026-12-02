@@ -9,6 +9,8 @@ import pandas as pd
 
 from core import gen as coregen
 from uc1_ad_revenue.gen.common import (  # noqa: F401
+    VENDOR_B,
+    vendor_of,
     ADVERTISER_SUFFIX,
     AGENCY_NAMES,
     CONFIG_PATH,
@@ -151,14 +153,16 @@ def _plant_decoys(cfg, lms) -> dict:
 
     # L3: gap over 10% from days inside a vendor outage (3P kept 10-30% of those days)
     months = sorted({x["ms"] for x in lms})
-    per_month = {ms: shuffled([x for x in lms if x["ms"] == ms and ok_dig(x) and x["line"]["billing_basis"] == "1p"
-                               and x["act"] >= 28]) for ms in months}
+    per_month = {ms: shuffled([x for x in lms if x["ms"] == ms and ok_dig(x) and x["line"]["billing_basis"] == "3p"
+                               and x["act"] >= 28 and vendor_of(cfg, x["line"]["ad_server_line_id"]) == VENDOR]) for ms in months}
     used_windows = set()
     for lm in [x for ms in months for x in per_month[ms][: -(-n // len(months))]][:n]:
         lm["outage"] = (9, 7, float(rng.uniform(0.10, 0.30)))
         used_windows.add(lm["ms"] + timedelta(days=9))
         add("L3_outage", "L3", lm, "1P/3P gap over 10% falls inside a vendor outage window (source data problem, not a leak)")
     out["outage"] = [(VENDOR, s, s + timedelta(days=6)) for s in sorted(used_windows)]
+    # the second vendor is down late in every month: it must not clear the first vendor's lines that run on those days
+    out["outage"] += [(VENDOR_B, ms + timedelta(days=19), ms + timedelta(days=25)) for ms in months]
 
     # L10: cancelled inside the notice period, no fee billed, fee waiver signed
     for lm in shuffled([x for x in lms if x["fee"] and x["line"]["special"] == "cancel_inside"])[:n]:

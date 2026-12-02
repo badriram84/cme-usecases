@@ -42,7 +42,31 @@ planted:
 hard:
   edge_noise_share: 0.06      # 1P/3P gap in edge_noise_band: normal noise, must NOT be flagged
   edge_noise_band: [9.0, 9.9]
+  # Business noise that must NOT be flagged (gen/noise_types.py registry); n per type at full scale, scaled like decoys.
+  noise_per_item: 10
+  noise_types: [rounding_difference, month_end_next_day, third_party_resend_v2, first_party_file_twice, order_reference_drift]
+  # Extra planted kinds (gen/planted_hard.py registry): lines with two gaps at once.
+  planted_kinds: [double_gap_l1_l11]
+  planted_kind_count: 6
+  second_vendor_pct: 15       # share of ad server lines measured by a second verification vendor (own outage windows)
   edge_l3_share: 0.03         # 1P/3P gap in edge_l3_band: real L3 gaps, planted
   edge_l3_band: [10.1, 11.0]
   # Decoys per item at full scale (scaled with the data, minimum 1). L4/L11 amendment decoys count every affected line-month.
   decoys_per_item: 10
+  # Blind decoys (gen/decoys_blind.py): legitimate look-alikes with evidence only in source rows. per_kind at full scale (scaled with
+  # the data, minimum 1); `kinds` switches single kinds off (all on by default).
+  blind_decoys:
+    enabled: true
+    per_kind: 10
+    kinds:
+      L2_cap: true
+      L2_bonus: true
+      L1_amend_booked: true
+      L6_preapproved: true
+      L12_normalized: true
+      L10_seller_cancel: true
+      PAY_two_invoices: true
+      PAY_tolerance: true
+      PAY_bank_fee: true
+      PAY_early_discount: true
+      PAY_credit_deduction: true

@@ -36,6 +36,8 @@ EXPECTED = {
 }
 COMPAT = {"string": ("STRING",), "int": ("BIGINT", "INT"), "decimal": ("DECIMAL",),
           "date": ("DATE",), "timestamp": ("TIMESTAMP",), "bool": ("BOOLEAN",)}
+# optional columns added by hard mode (U1-3c): vendor / file_version, contract terms and approvals for the blind decoys
+HARD_EXTRA = {'orders': ['billing_cap_pct', 'bonus_units', 'early_pay_discount_pct', 'early_pay_days', 'payment_tolerance_pct', 'cancelled_by'], 'verification_3p': ['vendor', 'file_version'], 'invoices': ['invoice_date'], 'payments': ['deduction_amount', 'deduction_reason'], 'makegoods': ['approved_daypart', 'approval_type', 'approved_date']}
 EXPECTED_DEC = {"billed_amount": "DECIMAL(18,2)", "amount": "DECIMAL(18,2)",
                 "gross_rate": "DECIMAL(18,6)", "rate_used": "DECIMAL(18,6)", "spot_rate": "DECIMAL(18,6)",
                 "agency_commission_pct": "DECIMAL(9,6)", "commission_pct_used": "DECIMAL(9,6)"}
@@ -109,7 +111,7 @@ def test_all_templates_present_and_columns_match_spec():
     assert found == set(EXPECTED)
     for name, cols in EXPECTED.items():
         t = load_template(TPL_DIR / f"{name}.yaml")
-        assert t.name == name and t.names == cols
+        assert t.name == name and [c for c in t.names if c not in HARD_EXTRA.get(name, [])] == cols and set(t.names) - set(cols) == set(HARD_EXTRA.get(name, []))
         assert all(c.description for c in t.columns)
 
 

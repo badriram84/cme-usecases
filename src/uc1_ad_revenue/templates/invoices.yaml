@@ -12,3 +12,4 @@ columns:
   - {name: rate_used, type: decimal, precision: 18, scale: 6, description: Rate the billing system applied, example: 18.50}
   - {name: commission_pct_used, type: decimal, precision: 9, scale: 6, description: Agency commission percent applied, example: 15}
   - {name: credit_memo_flag, type: bool, description: True if this line is a credit memo, example: false}
+  - {name: invoice_date, type: date, description: Date the invoice was issued (blank = unknown), example: "2026-02-01"}

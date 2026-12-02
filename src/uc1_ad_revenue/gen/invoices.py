@@ -61,15 +61,16 @@ def _invoice_frame(cfg, rng, lms):
                         "commission_pct_used": lm["comm_used"], "credit_memo_flag": flag})
                     total += -cm["orig_amount"] if flag else cm["orig_amount"]
                     seq += 1
+            billed = round(lm["billed_amount"] + lm.get("round_delta", 0.0), 2) if lm.get("round_delta") else lm["billed_amount"]   # noise: rounding
             inv_rows.append({
                 "invoice_id": inv_id, "invoice_line_id": f"{inv_id}-{seq:02d}", "order_line_id": lm["ref"],
                 "agency_id": l["agency_id"], "period_start": lm["ms"], "period_end": _month_end(lm["ms"]),
-                "billed_units": float(lm["billed_units"]), "billed_amount": lm["billed_amount"],
+                "billed_units": float(lm["billed_units"]), "billed_amount": billed,
                 "billing_basis_used": lm["basis_used"], "rate_used": lm["rate_used"],
                 "commission_pct_used": lm["comm_used"], "credit_memo_flag": False})
-            total += lm["billed_amount"]
-            if first is None or lm["billed_amount"] > first[1]:
-                first = (l["order_line_id"], lm["billed_amount"])
+            total += billed
+            if first is None or billed > first[1]:
+                first = (l["order_line_id"], billed)
             if lm["fee"]:
                 seq += 1
                 inv_rows.append({

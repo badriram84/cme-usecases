@@ -4,4 +4,6 @@ columns:
   - {name: ad_server_line_id, type: string, required: true, description: Ad server line id the vendor tagged, example: AS-55021}
   - {name: measured_impressions, type: int, required: true, description: Impressions the vendor measured, example: 39800}
   - {name: ivt_impressions, type: int, description: Impressions flagged as invalid traffic, example: 900}
+  - {name: vendor, type: string, description: Verification vendor that measured the row (blank = the default vendor), example: Probelab Verification}
+  - {name: file_version, type: int, description: Version of the vendor file this row came from (a re-sent file carries a higher version and replaces the lower one; blank = 1), example: "2"}
   - {name: viewable_impressions, type: int, description: Impressions measured as viewable, example: 31000}

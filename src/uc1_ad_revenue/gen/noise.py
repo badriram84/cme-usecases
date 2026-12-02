@@ -53,7 +53,7 @@ def _apply_hard(cfg, lms, truth) -> dict:
     h = cfg["hard"]
     rng = coregen.make_rng(int(cfg["seed"]) + 101)
     pool = [lm for lm in lms if lm["line"]["channel"] != "linear" and _plain(lm)
-            and lm["line"]["billing_basis"] != "currency" and lm["d3"]]
+            and lm["line"]["billing_basis"] == "3p" and lm["d3"]]
     order = [int(i) for i in rng.permutation(len(pool))]
     n_noise = int(round(h["edge_noise_share"] * len(pool)))
     n_l3 = int(round(h["edge_l3_share"] * len(pool)))
@@ -83,8 +83,9 @@ def _noise_self_check(lms, truth) -> int:
             continue
         key = {"order_line_id": l["order_line_id"], "invoice_period": lm["ms"].isoformat()}
         net = lambda u: round(_net(u, l["gross_rate"], l["rate_type"], l["comm"]), 2)
-        if lm["d1"] and (lm["d1"] - lm["d3"]) / lm["d1"] > 0.10:
-            truth.add_noise("L3", key, net(lm["d1"] - lm["d3"]), "Normal noise alone gives a 1P/3P gap over 10%")
+        ctrl, other = (lm["d3"], lm["d1"]) if l["billing_basis"] == "3p" else (lm["d1"], lm["d3"])   # controlling count is lower than the other
+        if l["billing_basis"] in ("1p", "3p") and other and (other - ctrl) / other > 0.10:
+            truth.add_noise("L3", key, net(other - ctrl), "Normal noise alone gives a controlling-vs-other count gap over 10%")
             n += 1
         delivered = lm["d1"] if l["billing_basis"] == "1p" else lm["d3"]
         if l["guarantee_type"] == "guaranteed" and l["cancelled_date"] is None and lm["booked"] - delivered > 1                 and delivered < lm["booked"]:

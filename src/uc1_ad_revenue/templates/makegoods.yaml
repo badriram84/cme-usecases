@@ -7,3 +7,6 @@ columns:
   - {name: window_end_date, type: date, description: Last day the makegood may run under the contract, example: "2026-03-15"}
   - {name: shortfall_period, type: date, description: First day of the delivery month the makegood makes good, example: "2026-02-01"}
   - {name: credit_memo_id, type: string, description: Credit memo that settled the makegood instead of running it, example: CM-701}
+  - {name: approved_daypart, type: string, allowed: [early_morning, daytime, early_fringe, prime, late_fringe], description: "Daypart the agency pre-approved for the makegood or bonus spots (blank = the booked daypart)", example: prime}
+  - {name: approval_type, type: string, allowed: [makegood, bonus], description: "makegood = replaces preempted spots, bonus = free added spots; set when the spots were pre-approved outside the booked daypart", example: bonus}
+  - {name: approved_date, type: date, description: Date the agency approved the spots, example: "2027-01-28"}

@@ -5,3 +5,5 @@ columns:
   - {name: payer_id, type: string, description: Agency or advertiser that paid, example: AGY-12}
   - {name: amount, type: decimal, precision: 18, scale: 2, required: true, description: Amount received in USD, example: 8880.00}
   - {name: remittance_invoice_id, type: string, description: Invoice the remittance says it pays (blank if unapplied), example: INV-9001}
+  - {name: deduction_amount, type: decimal, precision: 18, scale: 2, description: "Amount the payer deducted from the remittance; the reason is in deduction_reason (blank = none)", example: 25.00}
+  - {name: deduction_reason, type: string, allowed: [bank_fee], description: Reason the payer gave for the deduction, example: bank_fee}

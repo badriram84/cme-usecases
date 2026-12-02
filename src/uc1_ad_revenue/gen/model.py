@@ -58,6 +58,13 @@ from uc1_ad_revenue.gen.contract_sources import (  # noqa: F401
 from uc1_ad_revenue.gen.decoys import (  # noqa: F401
     _plant_decoys,
 )
+from uc1_ad_revenue.gen.noise_types import plant_noise  # noqa: F401
+from uc1_ad_revenue.gen.planted_hard import plant_hard_gaps  # noqa: F401
+from uc1_ad_revenue.gen.decoys_blind import (  # noqa: F401
+    apply_blind_tables,
+    merge_blind,
+    plant_blind_decoys,
+)
 from uc1_ad_revenue.gen.delivery import (  # noqa: F401
     _as_run_frame,
     _delivery_frames,
@@ -80,7 +87,12 @@ def build_dataset(cfg: dict) -> Dataset:
     truth = PlantedGaps()
     _plant_all(cfg, rng, lms, truth)
     hard_stats = _apply_hard(cfg, lms, truth) if cfg["hard_mode"] else {}
+    if cfg["hard_mode"]:
+        hard_stats.update(plant_hard_gaps(cfg, lms, truth))
     dec = _plant_decoys(cfg, lms) if cfg["hard_mode"] else _no_decoys()
+    if cfg["hard_mode"]:
+        dec = merge_blind(dec, plant_blind_decoys(cfg, lms))
+        dec = merge_blind(dec, plant_noise(cfg, lms))
     n_noise_truth = _noise_self_check(lms, truth)
 
     orders = _orders_frame(lines)
@@ -93,6 +105,9 @@ def build_dataset(cfg: dict) -> Dataset:
               "invoices": inv, "payments": pay, "makegoods": mgs,
               "io_amendment": _frame(dec["amend"], AMEND_COLS), "fee_waiver": _frame(dec["waiver"], WAIVER_COLS),
               "credit_memo": _frame(dec["credit"], CREDIT_COLS), "vendor_outage": _frame(dec["outage"], OUTAGE_COLS)}
+
+    if cfg["hard_mode"]:
+        apply_blind_tables(cfg, tables, dec, lms)
 
     tf = truth.to_frame()
     tf_noise = tf[tf["source"] == "noise"]

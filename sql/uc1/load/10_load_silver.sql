@@ -25,7 +25,13 @@ SELECT
   cancelled_date,
   ad_server_line_id,
   '${source_dir}/orders.csv' AS _source_file,
-  current_timestamp() AS _ingested_at
+  current_timestamp() AS _ingested_at,
+  CAST(billing_cap_pct AS DECIMAL(9,6)) AS billing_cap_pct,  -- the columns from here on were added by ALTER (105), so they are last
+  CAST(bonus_units AS DECIMAL(18,4)) AS bonus_units,
+  CAST(early_pay_discount_pct AS DECIMAL(9,6)) AS early_pay_discount_pct,
+  early_pay_days,
+  CAST(payment_tolerance_pct AS DECIMAL(9,6)) AS payment_tolerance_pct,
+  cancelled_by
 FROM stg_orders;
 
 INSERT OVERWRITE ${catalog}.${schema}.silver_delivery_1p
@@ -47,7 +53,9 @@ SELECT
   ivt_impressions,
   viewable_impressions,
   '${source_dir}/verification_3p.csv' AS _source_file,
-  current_timestamp() AS _ingested_at
+  current_timestamp() AS _ingested_at,
+  vendor,
+  file_version
 FROM stg_verification_3p;
 
 INSERT OVERWRITE ${catalog}.${schema}.silver_as_run
@@ -79,7 +87,8 @@ SELECT
   CAST(commission_pct_used AS DECIMAL(9,6)) AS commission_pct_used,
   credit_memo_flag,
   '${source_dir}/invoices.csv' AS _source_file,
-  current_timestamp() AS _ingested_at
+  current_timestamp() AS _ingested_at,
+  invoice_date  -- added by ALTER (105)
 FROM stg_invoices;
 
 INSERT OVERWRITE ${catalog}.${schema}.silver_payments
@@ -90,7 +99,9 @@ SELECT
   CAST(amount AS DECIMAL(18,2)) AS amount,
   remittance_invoice_id,
   '${source_dir}/payments.csv' AS _source_file,
-  current_timestamp() AS _ingested_at
+  current_timestamp() AS _ingested_at,
+  CAST(deduction_amount AS DECIMAL(18,2)) AS deduction_amount,  -- added by ALTER (105)
+  deduction_reason
 FROM stg_payments;
 
 INSERT OVERWRITE ${catalog}.${schema}.silver_makegoods
@@ -103,7 +114,10 @@ SELECT
   current_timestamp() AS _ingested_at,
   window_end_date,  -- added by ALTER (98, 99), so they are the last physical columns
   credit_memo_id,
-  shortfall_period
+  shortfall_period,
+  approved_daypart,  -- added by ALTER (105)
+  approval_type,
+  approved_date
 FROM stg_makegoods;
 
 INSERT OVERWRITE ${catalog}.${schema}.silver_io_amendment

@@ -41,6 +41,15 @@ PRODUCTS = {"linear": ["Prime 30s", "Daytime 15s", "Fringe 30s", "Morning Show 3
 TABLES = ["orders", "delivery_1p", "verification_3p", "as_run", "invoices", "payments", "makegoods",
           "io_amendment", "fee_waiver", "credit_memo", "vendor_outage"]
 VENDOR = "Probelab Verification"
+VENDOR_B = "Quillmark Measurement"      # second verification vendor on some lines (hard mode)
+
+
+def vendor_of(cfg, asid) -> str | None:
+    """Verification vendor of an ad server line: None in clean mode (no vendor column); in hard mode a fixed share of lines is
+    measured by the second vendor (decided by the line id, so no random draw)."""
+    if not cfg.get("hard_mode"):
+        return None
+    return VENDOR_B if int(str(asid)[3:]) % 100 < float(cfg["hard"]["second_vendor_pct"]) else VENDOR
 TRUTH_COLUMNS = ["order_line_id", "invoice_period", "gap_code", "expected_gap_amt", "description", "source"]
 DECOY_COLUMNS = ["decoy_id", "order_line_id", "invoice_period", "looks_like_code", "why_legit"]
 

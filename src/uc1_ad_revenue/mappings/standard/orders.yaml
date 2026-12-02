@@ -6,3 +6,8 @@ casts:
   gross_rate: decimal
   agency_commission_pct: decimal
   cancellation_notice_days: int
+  billing_cap_pct: decimal
+  bonus_units: decimal
+  early_pay_discount_pct: decimal
+  early_pay_days: int
+  payment_tolerance_pct: decimal

@@ -94,6 +94,8 @@ def _plant_all(cfg, rng, lms, truth):
     # L3: 1P vs 3P gap over 10% (1P inflated; 3P stays at the normal level)
     cands = []
     for lm in dig:
+        if lm["line"]["billing_basis"] != "3p":      # a leak only where the controlling (billed) count is the lower one: 3P here
+            continue
         g = float(rng.uniform(0.12, 0.25))
         d1 = int(round(lm["d3"] / (1 - g)))
         l = lm["line"]

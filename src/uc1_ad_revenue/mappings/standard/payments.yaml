@@ -3,3 +3,4 @@ target_template: payments
 pattern: payments*
 casts:
   amount: decimal
+  deduction_amount: decimal

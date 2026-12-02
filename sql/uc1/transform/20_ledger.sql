@@ -83,19 +83,19 @@ JOIN ${catalog}.${schema}.silver_makegoods m ON m.order_line_id = f.order_line_i
 LEFT JOIN l_credit_active ca ON ca.credit_memo_id = m.credit_memo_id
 GROUP BY f.order_line_id, f.ms;
 
--- Days the verification vendor was down, and 1P / 3P units per line-month on the days outside any outage.
+-- Days a verification vendor was down (matched on vendor), and 1P / 3P units per line-month on the days outside any outage.
 CREATE OR REPLACE TEMP VIEW l_outage_days AS
-SELECT DISTINCT d FROM ${catalog}.${schema}.silver_vendor_outage LATERAL VIEW explode(sequence(start_date, end_date)) t AS d;
+SELECT DISTINCT vendor, d FROM ${catalog}.${schema}.silver_vendor_outage LATERAL VIEW explode(sequence(start_date, end_date)) t AS d;
 
 CREATE OR REPLACE TEMP VIEW l_outage_month AS
 SELECT a.ad_server_line_id, trunc(a.`date`, 'MM') AS ms,
        SUM(CASE WHEN o.d IS NULL THEN a.p1 END) AS served_ex_outage,
        SUM(CASE WHEN o.d IS NULL THEN a.p3 END) AS measured_ex_outage,
        SUM(CASE WHEN o.d IS NOT NULL THEN 1 ELSE 0 END) AS outage_days
-FROM (SELECT d1.ad_server_line_id, d1.`date`, d1.p1, v.measured_impressions AS p3
+FROM (SELECT d1.ad_server_line_id, d1.`date`, d1.p1, v.measured_impressions AS p3, v.vendor
       FROM (SELECT ad_server_line_id, `date`, SUM(impressions) AS p1 FROM ${catalog}.${schema}.silver_delivery_1p GROUP BY ad_server_line_id, `date`) d1
       JOIN ${catalog}.${schema}.silver_verification_3p v ON v.ad_server_line_id = d1.ad_server_line_id AND v.`date` = d1.`date`) a
-LEFT JOIN l_outage_days o ON a.`date` = o.d
+LEFT JOIN l_outage_days o ON a.`date` = o.d AND a.vendor = o.vendor   -- an outage clears only its own vendor's rows
 GROUP BY a.ad_server_line_id, trunc(a.`date`, 'MM');
 
 -- Payments are applied to an invoice, so cash is spread over its lines pro rata to the billed amount.

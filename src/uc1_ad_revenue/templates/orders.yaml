@@ -20,3 +20,9 @@ columns:
   - {name: cancellation_notice_days, type: int, description: Days of notice required to cancel without penalty, example: 14}
   - {name: cancelled_date, type: date, description: Date the line was cancelled (blank if live), example: "2026-02-10"}
   - {name: ad_server_line_id, type: string, description: Matching line id in the ad server (blank for linear), example: AS-55021}
+  - {name: billing_cap_pct, type: decimal, precision: 9, scale: 6, description: "Contract cap on billable units as a percent of booked_units (blank = no cap)", example: 115}
+  - {name: bonus_units, type: decimal, precision: 18, scale: 4, description: "Free bonus units promised on top of booked_units, delivered but not billed (blank = none)", example: 40000}
+  - {name: early_pay_discount_pct, type: decimal, precision: 9, scale: 6, description: "Payment terms: discount percent if paid within early_pay_days of the invoice date (blank = none)", example: 2}
+  - {name: early_pay_days, type: int, description: "Payment terms: days after the invoice date in which the early-payment discount applies", example: 10}
+  - {name: payment_tolerance_pct, type: decimal, precision: 9, scale: 6, description: "Payment terms: short pays up to this percent of the invoice total are accepted as paid in full (blank = none)", example: 1}
+  - {name: cancelled_by, type: string, allowed: [seller, advertiser], description: "Who cancelled the line (blank = advertiser or not cancelled); a seller cancellation carries no cancellation fee", example: seller}

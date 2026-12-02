@@ -1,3 +1,0 @@
-
--- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-255 passed, 2 skipped, 16 warnings in 148.13s (0:02:28)

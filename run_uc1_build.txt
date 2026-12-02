@@ -1,3 +1,0 @@
-Run URL: https://dbc-e3dc4a5e-15bf.cloud.databricks.com/jobs/565556548713067/runs/416161797156263?o=7474651729053242
-
-2026-12-03 01:09:23 "[dev sbrsistla] uc1_build" RUNNING
