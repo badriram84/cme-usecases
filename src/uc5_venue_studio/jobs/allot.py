@@ -34,7 +34,11 @@ def run(spark, catalog: str, schema: str, days_out: int | None = None) -> dict:
     sig = spark.sql(f"SELECT event_id, section, direction, CAST(change_pct AS DOUBLE) AS change_pct FROM {catalog}.{schema}.gold_price_section_signal WHERE days_out = {d}").toPandas()
     sec = sec.merge(sig, on=["event_id", "section"], how="left")
     board = engine.board(sec, acfg, d)
-    print(board["action"].value_counts().to_string())
+    m = engine.mix(board)
+    print("decisions:", ", ".join(f"{a} {n}" for a, n in m["decisions"].items()), f"(total {sum(m['decisions'].values())})")
+    r = m["scheduled_releases"]
+    print(f"scheduled hold releases (not decisions): {r['sections']} sections, {r['seats']} seats, "
+          f"release dates {r['first']} to {r['last']}")
     spark_df = board.copy()
     spark_df["by_date"] = spark_df["by_date"].map(lambda x: None if x is None or x != x else x)
     reader.to_spark_df(spark, spark_df, BOARD_DDL).createOrReplaceTempView("stg_allotment")

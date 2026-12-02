@@ -90,6 +90,19 @@ def decide(r: dict, cfg: dict, days_out: int) -> dict | None:
             "reason_codes": ",".join(codes), "max_price": top, "seats_left": left, "days_out": days_out}
 
 
+DECISIONS = ("rescale", "allot_partner", "hold")
+
+
+def mix(board: pd.DataFrame) -> dict:
+    """Board summary with the scheduled hold releases kept apart from the decisions: a release is the holder's own date coming up,
+    the decisions (rescale, allot_partner, hold) are what the venue has to choose."""
+    n = board["action"].value_counts()
+    rel = board[board["action"] == "release_holds"]
+    return {"decisions": {a: int(n.get(a, 0)) for a in DECISIONS},
+            "scheduled_releases": {"sections": int(len(rel)), "seats": int(rel["qty"].sum()),
+                                   "first": rel["by_date"].min() if len(rel) else None, "last": rel["by_date"].max() if len(rel) else None}}
+
+
 def board(sec: pd.DataFrame, cfg: dict, days_out: int) -> pd.DataFrame:
     """sec: one row per event x section with seats, held_seats, sold, forecast_p50, forecast_p80, avg_face, deal_min_price,
     markup_cap_pct, ada_seats, event_date, direction, first_release. Returns the board, biggest unsold p80 first."""

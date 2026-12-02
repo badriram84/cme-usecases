@@ -49,3 +49,8 @@ FROM stg_truth_decoys;
 INSERT OVERWRITE ${catalog}.${schema}.truth_guardrail_planted
 SELECT event_id, guardrail, COALESCE(section, '') AS section, CAST(price_level AS BIGINT), description
 FROM stg_truth_guardrail;
+
+INSERT OVERWRITE ${catalog}.${schema}.silver_event_context
+SELECT event_id, dow, month, CAST(team_form AS DECIMAL(9,6)), competing, weather, NULLIF(artist_tier, ''),
+       '${source_dir}/event_context.csv' AS _source_file, current_timestamp() AS _ingested_at
+FROM stg_event_context;

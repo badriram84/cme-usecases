@@ -474,7 +474,7 @@ def test_guardrail_scenarios_are_planted_and_section_gaps_are_in_the_pricing_tru
     for r in g[g["guardrail"].isin(["step_cap", "jurisdiction_cap"])].itertuples():
         assert (r.event_id, r.section) in pt.index
     ev = ds.tables["events"].set_index("event_id")
-    assert (ev.loc[g[g["guardrail"] == "jurisdiction_cap"]["event_id"], "state"] == "NH").all()
+    assert (ev.loc[g[g["guardrail"] == "jurisdiction_cap"]["event_id"], "state"] == "JUR-A").all()
     assert g[g["guardrail"] == "deal_floor"]["price_level"].notna().all() and g[g["guardrail"] == "ada_parity"]["price_level"].notna().all()
     for r in g[g["guardrail"] == "ada_parity"].itertuples():       # two neighbouring levels priced within a few percent
         lp = ds.ticketer[r.event_id].groupby("price_level")["face_price"].first()
@@ -495,8 +495,8 @@ def test_resale_follows_demand_not_the_planted_label(season, pace):
 def test_confounders_and_realistic_sell_through(season):
     ds = season[0]
     ctx = ds.context
-    assert set(ctx.columns) == {"event_id", "dow", "month", "team_form", "competing", "weather", "artist_tier", "demand_adj"}
-    assert ctx["demand_adj"].abs().max() > 0.3 and ctx["weather"].any()
+    assert set(ctx.columns) == {"event_id", "dow", "month", "team_form", "competing", "weather", "artist_tier"}   # known in advance; no planted columns
+    assert ctx["weather"].any() and ctx["competing"].any()
     cat = ds.tables["events"].set_index("event_id")["category"]
     is_concert = cat.reindex(ctx["event_id"]).to_numpy() == "concert"
     assert set(ctx[is_concert]["artist_tier"]) <= {"A", "B", "C"} and ctx[~is_concert]["artist_tier"].eq("").all()

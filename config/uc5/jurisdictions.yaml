@@ -1,10 +1,10 @@
-# Example jurisdiction rules for the venue studio. NOT legal advice: every row is an example and
-# must be verified before use. A blank (null) cap means "no cap" in this example.
+# Example jurisdiction rules for the venue studio. The codes are invented (JUR-A..JUR-F) and stand for no real place or law;
+# every row is an example and must be verified before use. A blank (null) cap means "no cap" in this example.
 status: example rows - verify before use
 jurisdictions:
-  - {state: NC, resale_markup_cap_pct: 20, fee_cap_pct: 10, all_in_required: null, notes: "Example: markup cap 20 and fee cap 10 - verify before use"}
-  - {state: ME, resale_markup_cap_pct: 10, fee_cap_pct: null, all_in_required: null, notes: "Example: markup cap 10 - verify before use"}
-  - {state: VT, resale_markup_cap_pct: 10, fee_cap_pct: null, all_in_required: null, notes: "Example: resale limited to 110 percent of the original price (a 10 percent markup) - verify before use"}
-  - {state: NH, resale_markup_cap_pct: 5, fee_cap_pct: null, all_in_required: null, notes: "Example: markup cap 5 - verify before use"}
-  - {state: TX, resale_markup_cap_pct: null, fee_cap_pct: null, all_in_required: null, notes: "Example: no cap - verify before use"}
-  - {state: FL, resale_markup_cap_pct: null, fee_cap_pct: null, all_in_required: null, notes: "Example: no cap - verify before use"}
+  - {state: JUR-B, resale_markup_cap_pct: 20, fee_cap_pct: 10, all_in_required: null, notes: "Example: markup cap 20 and fee cap 10 - verify before use"}
+  - {state: JUR-C, resale_markup_cap_pct: 10, fee_cap_pct: null, all_in_required: null, notes: "Example: markup cap 10 - verify before use"}
+  - {state: JUR-D, resale_markup_cap_pct: 10, fee_cap_pct: null, all_in_required: null, notes: "Example: resale limited to 110 percent of the original price (a 10 percent markup) - verify before use"}
+  - {state: JUR-A, resale_markup_cap_pct: 5, fee_cap_pct: null, all_in_required: null, notes: "Example: markup cap 5 - verify before use"}
+  - {state: JUR-E, resale_markup_cap_pct: null, fee_cap_pct: null, all_in_required: null, notes: "Example: no cap - verify before use"}
+  - {state: JUR-F, resale_markup_cap_pct: null, fee_cap_pct: null, all_in_required: null, notes: "Example: no cap - verify before use"}

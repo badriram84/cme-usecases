@@ -11,7 +11,9 @@ Suites:
   guardrails       truth/guardrail_planted: each guardrail (step_cap, jurisdiction_cap, deal_floor, ada_parity) must fire where it was
                    planted (recall) and every firing must be explained by the limit actually binding (precision). Firings on other
                    events are natural clamps and are counted in the detail. Target 100%.
-  pricing          sections planted over-priced should get a decrease, under-priced an increase (config/uc5/pricing_targets).
+  pricing          sections planted over-priced should get a decrease, under-priced an increase (config/uc5/pricing_targets), scored on
+                   everything except the sections and levels planted for a guardrail scenario (those count in the guardrails suite only).
+                   Also recall/precision by planted gap size (under 15%, 15-25%, 25% and over) and $-weighted recall.
 If a check misses, the check is fixed; the truth is never changed.
 """
 import argparse
@@ -136,20 +138,74 @@ def forecast_rows(fc: pd.DataFrame, actual: pd.DataFrame, events: pd.DataFrame, 
 
 
 # --------------------------------------------------------------------------- pricing
-def pricing_rows(signals: pd.DataFrame, truth: pd.DataFrame, targets: dict) -> list[tuple]:
+GAP_BANDS = [("GAP_LT15", "gap under 15%", 0.0, 15.0), ("GAP_15_25", "gap 15-25%", 15.0, 25.0), ("GAP_GE25", "gap 25% and over", 25.0, float("inf"))]
+SECTION_SCENARIOS = ("step_cap", "jurisdiction_cap", "deal_floor")
+
+
+def guardrail_scope(gtruth: pd.DataFrame, cells: pd.DataFrame) -> set:
+    """(event, section) pairs planted for a guardrail scenario: they are scored in the guardrails suite only. Sections named in
+    the scenario truth, plus (ada_parity) every section that holds seats of the two planted price levels.
+    cells: event_id, section, price_level (any number of rows per pair)."""
+    pairs = {(r.event_id, r.section) for r in gtruth.itertuples() if r.guardrail in SECTION_SCENARIOS and r.section}
+    for r in gtruth[gtruth["guardrail"] == "ada_parity"].itertuples():
+        lv = {int(r.price_level) - 1, int(r.price_level)}
+        sub = cells[(cells["event_id"] == r.event_id) & cells["price_level"].isin(lv)]
+        pairs |= set(zip(sub["event_id"], sub["section"]))
+    return pairs
+
+
+def _drop_pairs(df: pd.DataFrame, pairs: set) -> tuple[pd.DataFrame, int]:
+    if not pairs or df.empty:
+        return df, 0
+    hit = pd.Series(list(zip(df["event_id"], df["section"])), index=df.index).isin(pairs)
+    return df[~hit], int(hit.sum())
+
+
+def pricing_rows(signals: pd.DataFrame, truth: pd.DataFrame, targets: dict, excluded: set | None = None,
+                 stakes: pd.DataFrame | None = None) -> list[tuple]:
     """Planted over-priced sections should get a decrease, under-priced an increase. Recall = planted pairs with the right
-    direction / planted; precision = right-direction recommendations / all decrease+increase recommendations."""
-    s = signals[signals["direction"].isin(["decrease", "increase"])][["event_id", "section", "direction"]]
+    direction / planted; precision = right-direction recommendations / all decrease+increase recommendations.
+    excluded: (event, section) pairs planted for a guardrail scenario; dropped from truth and findings (scored in the guardrails suite).
+    Also: recall and precision by planted gap size (GAP_*; band precision = right-direction findings on sections planted in the band /
+    all findings on them) and $-weighted recall (RECALL_USD): value at stake = gap % x average face price x unsold seats
+    (stakes: event_id, section, avg_face, unsold)."""
+    sig_all = signals[signals["direction"].isin(["decrease", "increase"])][["event_id", "section", "direction"]]
+    truth, n_t_out = _drop_pairs(truth, excluded or set())
+    s, n_s_out = _drop_pairs(sig_all, excluded or set())
     t = truth.assign(expected=truth["planted"].map(PLANTED_TO_DIRECTION))
     out = []
+
+    def hits(sub_t, sub_s):
+        return sub_t.merge(sub_s, left_on=["event_id", "section", "expected"], right_on=["event_id", "section", "direction"])
+
     for code, sub_t, sub_s in [("over", t[t["planted"] == "over"], s[s["direction"] == "decrease"]),
                                ("under", t[t["planted"] == "under"], s[s["direction"] == "increase"]),
                                ("ALL", t, s)]:
-        hit = sub_t.merge(sub_s, left_on=["event_id", "section", "expected"], right_on=["event_id", "section", "direction"])
+        hit = hits(sub_t, sub_s)
         rec = len(hit) / len(sub_t) if len(sub_t) else None
         prec = len(hit) / len(sub_s) if len(sub_s) else None
         met = (rec or 0) >= targets["recall"] and (prec or 0) >= targets["precision"]
         out.append(_row("pricing", code, len(sub_t), len(sub_s), len(hit), rec, prec, met))
+    if "magnitude_pct" in t.columns:
+        for code, label, lo, hi in GAP_BANDS:
+            sub_t = t[(t["magnitude_pct"] >= lo) & (t["magnitude_pct"] < hi)]
+            on_band = s.merge(sub_t[["event_id", "section"]], on=["event_id", "section"])
+            hit = hits(sub_t, s)
+            out.append(_row("pricing", code, len(sub_t), len(on_band), len(hit), len(hit) / len(sub_t) if len(sub_t) else None,
+                            len(hit) / len(on_band) if len(on_band) else None, True,
+                            detail=f"{label}: recall = planted sections in the band with the right direction; precision = right "
+                                   f"direction / all findings on sections planted in the band (informational)"))
+        if stakes is not None:
+            v = t.merge(stakes, on=["event_id", "section"], how="left")
+            v["value"] = v["magnitude_pct"] / 100.0 * v["avg_face"].fillna(0) * v["unsold"].fillna(0).clip(lower=0)
+            got = hits(v, s)[["event_id", "section"]].assign(_hit=1)
+            v = v.merge(got, on=["event_id", "section"], how="left")
+            total, caught = float(v["value"].sum()), float(v.loc[v["_hit"].notna(), "value"].sum())
+            out.append(_row("pricing", "RECALL_USD", len(t), len(s), int(v["_hit"].notna().sum()), None, None, True,
+                            caught / total if total else None,
+                            detail=f"$-weighted recall: value at stake = gap % x average face x unsold seats; caught ${caught:,.0f} of ${total:,.0f}"))
+    out.append(_row("pricing", "SCOPE_EXCLUDED", n_t_out, n_s_out, 0, None, None, True,
+                    detail=f"{n_t_out} planted sections and {n_s_out} findings moved to the guardrails suite (planted for a guardrail scenario)"))
     return out
 
 
@@ -219,12 +275,16 @@ def run(spark, catalog: str, schema: str, volume: str, days_out: int | None = No
     d = int(days_out if days_out is not None else fcfg["decision_days_out"])
     signals = q(f"SELECT event_id, section, direction, reason_codes, CAST(raw_change_pct AS DOUBLE) AS raw_change_pct, "
                 f"CAST(change_pct AS DOUBLE) AS change_pct FROM {fq}.gold_price_section_signal WHERE days_out = {d}")
-    ptruth = q(f"SELECT event_id, section, planted FROM {fq}.truth_pricing_planted")
-    rows += pricing_rows(signals, ptruth, ptargets)
+    ptruth = q(f"SELECT event_id, section, planted, CAST(magnitude_pct AS DOUBLE) AS magnitude_pct FROM {fq}.truth_pricing_planted")
+    gtruth = q(f"SELECT event_id, guardrail, section, price_level FROM {fq}.truth_guardrail_planted")
+    cells = q(f"SELECT event_id, section, CAST(price_level AS INT) AS price_level, CAST(seats AS INT) AS seats, "
+              f"CAST(sold_to_date AS INT) AS sold, CAST(face_sum AS DOUBLE) AS face_sum FROM {fq}.gold_sales_pace WHERE days_out = {d}")
+    stakes = cells.groupby(["event_id", "section"], as_index=False).agg(seats=("seats", "sum"), sold=("sold", "sum"), face=("face_sum", "sum"))
+    stakes = stakes.assign(avg_face=stakes["face"] / stakes["seats"].clip(lower=1), unsold=stakes["seats"] - stakes["sold"])
+    rows += pricing_rows(signals, ptruth, ptargets, excluded=guardrail_scope(gtruth, cells), stakes=stakes)
     rec = q(f"SELECT event_id, price_level, reason_codes, CAST(current_face AS DOUBLE) AS current_face, "
             f"CAST(recommended_face AS DOUBLE) AS recommended_face, CAST(`floor` AS DOUBLE) AS `floor` "
             f"FROM {fq}.gold_price_recommendation WHERE days_out = {d}")
-    gtruth = q(f"SELECT event_id, guardrail, section, price_level FROM {fq}.truth_guardrail_planted")
     rows += guardrail_rows(signals, rec, gtruth, load_guardrails()["max_step_pct"])
     spark.createDataFrame(rows, STAGE_DDL).createOrReplaceTempView("stg_eval")
     for stmt in load_statements(SCORE_SQL / "10_write_eval.sql", values):
@@ -235,6 +295,9 @@ def run(spark, catalog: str, schema: str, volume: str, days_out: int | None = No
               f"ORDER BY suite, CASE WHEN code LIKE '%ALL' THEN 99 ELSE 0 END, length(code), code")
     pd.set_option("display.width", 250, "display.max_colwidth", 70)
     print(shown.drop(columns="detail").to_string(index=False))
+    for r in rows:
+        if r[0] == "pricing" and r[1] in ("RECALL_USD", "SCOPE_EXCLUDED"):
+            print(f"pricing {r[1]}: {r[9]}")
     missed = [r for r in rows if not r[7]]
     for r in missed:
         print("MISSED:", r[0], r[1], f"recall={r[5]} precision={r[6]} value={r[8]}")

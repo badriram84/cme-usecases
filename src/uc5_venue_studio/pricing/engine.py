@@ -8,6 +8,11 @@ Section signal (one per event x section, as of N days before the event):
                 every section; only a section that stands out from its peers says its own price is off)
   score         weighted sum of the pace z and the resale z over its own spread (in robust sigmas of the event's sections)
                 negative = priced too high (decrease), positive = priced too low (increase), |score| >= threshold to act
+Sold-share model (logit of the share sold at the decision day): the slopes for seat value, bowl and face price are shared by every
+event decided on or before this one (an expanding window, so no later row is ever used). The event's own level is its robust
+centre, blended with what the event context predicts (day of week, month, team form, competing event, weather forecast, artist
+tier: a ridge regression of the earlier events' levels on those columns). The blend weight is the usual precision weight, so a
+level that dozens of sections pin down is left alone and the context only decides when an event has few sections.
 Level recommendation (one per event x price level, up to max_levels):
   target = seats-weighted section changes + pace against similar events + weekday adjustment, then the guardrails:
   max step per change, decreases allowed, jurisdiction cap and deal sheet limits, prices never rise with the level number
@@ -115,7 +120,147 @@ def _robust_sigma(r: np.ndarray, floor: float) -> float:
     return max(1.4826 * float(np.median(np.abs(r - np.median(r)))) if len(r) else 0.0, floor)
 
 
-def section_signals(sec: pd.DataFrame, cfg: dict, guard: dict, weekday_max: int = 3) -> pd.DataFrame:
+# --------------------------------------------------------------------------- sold-share model: shared slopes, context prior
+DOWS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+CATEGORIES = ["basketball", "hockey", "concert", "family"]
+
+
+def context_features(ctx: pd.DataFrame, category: pd.Series) -> pd.DataFrame:
+    """Event-level covariates from event_context (what is known before the event): category, day of week, month (annual cycle),
+    team form (win rate; 0.5 where there is no team), competing event, weather forecast flag, artist tier.
+    `category` is indexed by event_id."""
+    c = ctx.drop_duplicates("event_id").set_index("event_id")
+    cat = category.reindex(c.index).to_numpy()
+    out = pd.DataFrame(index=c.index)
+    for k in CATEGORIES[1:]:
+        out[f"cat_{k}"] = (cat == k).astype(float)
+    for d in DOWS[1:]:
+        out[f"dow_{d}"] = (c["dow"].to_numpy() == d).astype(float)
+    ang = 2 * np.pi * c["month"].astype(float).to_numpy() / 12.0
+    out["month_cos"], out["month_sin"] = np.cos(ang), np.sin(ang)
+    out["team_form"] = pd.to_numeric(c["team_form"], errors="coerce").fillna(0.5).to_numpy() - 0.5
+    out["competing"] = c["competing"].astype(float).to_numpy()
+    out["weather"] = c["weather"].astype(float).to_numpy()
+    tier = c["artist_tier"].fillna("").astype(str).to_numpy()
+    out["tier_A"], out["tier_C"] = (tier == "A").astype(float), (tier == "C").astype(float)
+    return out
+
+
+def _ridge(F: np.ndarray, y: np.ndarray, lam: float) -> np.ndarray:
+    A = np.column_stack([np.ones(len(y)), F])
+    pen = lam * np.eye(A.shape[1])
+    pen[0, 0] = 0.0
+    return np.linalg.solve(A.T @ A + pen, A.T @ y)
+
+
+def pooled_slopes(X: np.ndarray, y: np.ndarray, ev: np.ndarray, keep_limit: float = 2.5) -> np.ndarray:
+    """Slopes of y on the columns of X within events (every event's own mean removed), fitted three times, each time without the
+    rows far from the previous fit, so planted or accidental outliers do not pull the shared slopes."""
+    codes = pd.factorize(ev)[0]
+    cnt = np.bincount(codes).astype(float)
+    dm = lambda v: v - (np.bincount(codes, weights=v) / cnt)[codes]  # noqa: E731
+    Xd = np.column_stack([dm(X[:, j]) for j in range(X.shape[1])])
+    yd = dm(y)
+    keep = np.ones(len(y), bool)
+    beta = np.zeros(X.shape[1])
+    for _ in range(3):
+        beta = np.linalg.lstsq(Xd[keep], yd[keep], rcond=None)[0]
+        resid = yd - Xd @ beta
+        sd = 1.4826 * np.median(np.abs(resid[keep] - np.median(resid[keep]))) or 1e-6
+        keep = np.abs(resid) <= keep_limit * sd
+    return beta
+
+
+def _design(g: pd.DataFrame) -> np.ndarray:
+    bowl = g["section"].astype(str).str[0]
+    face = np.log(np.maximum(g["avg_face"].to_numpy(float), 1e-6)) if "avg_face" in g.columns else np.zeros(len(g))
+    return np.column_stack([g["seat_value"].to_numpy(float), (bowl == "2").to_numpy(float), (bowl == "F").to_numpy(float), face])
+
+
+def _logit_share(sold: np.ndarray, seats: np.ndarray) -> np.ndarray:
+    p = np.clip((sold + 0.5) / (seats + 1.0), 0.01, 0.995)
+    return np.log(p) - np.log(1 - p)
+
+
+def pace_residuals(sec: pd.DataFrame, cfg: dict, days_out: int | None = None,
+                   context: pd.DataFrame | None = None) -> tuple[pd.Series, pd.DataFrame]:
+    """Residual of the logit sold share per event x section (aligned to sec.index) and a per-event table (own level, context
+    prior, weight of the own level). Every event is fitted with the events decided on or before it (decision day = event date
+    minus days_out; without days_out each event is fitted on its own sections only), so no later row is ever used."""
+    m = cfg.get("model", {})
+    min_pool = int(m.get("min_pool_events", 10))
+    lam = float(m.get("context_ridge", 3.0))
+    y = _logit_share(sec["sold"].to_numpy(float), sec["seats"].to_numpy(float))
+    X = _design(sec)
+    usable = np.isfinite(y) & np.isfinite(X).all(axis=1)          # a section with no face price or seats (no seats to sell) takes no part in the fit
+    ev = sec["event_id"].to_numpy()
+    cat = sec["category"].astype(str).to_numpy() if "category" in sec.columns else np.full(len(sec), "")
+    by_cat = bool(m.get("slopes_by_category", True))
+    when = pd.to_datetime(sec["event_date"]) - pd.Timedelta(days=int(days_out or 0))
+    ev_when = pd.Series(when.to_numpy(), index=ev).groupby(level=0).first()
+    feats = None
+    if context is not None:
+        feats = context_features(context, sec.drop_duplicates("event_id").set_index("event_id")["category"])
+    resid = np.zeros(len(sec))
+    rows = []
+    cache: dict = {}
+    for eid in pd.unique(ev):
+        mine = ev == eid
+        if days_out is not None:
+            train = usable & np.isin(ev, ev_when.index[ev_when <= ev_when[eid]].to_numpy())
+            key = ev_when[eid]
+        else:
+            train, key = mine & usable, eid
+        if by_cat and days_out is not None:                 # slopes per event type: price ranges and demand differ by type
+            train = train & (cat == cat[mine][0])
+            key = (key, cat[mine][0])
+        n_train = len(pd.unique(ev[train]))
+        if key not in cache:
+            if n_train >= min_pool:
+                beta = pooled_slopes(X[train], y[train], ev[train])
+                lv = pd.Series(y[train] - X[train] @ beta).groupby(ev[train]).median()
+                prior_fit = None
+                if feats is not None:
+                    f_tr = feats.reindex(lv.index)
+                    mu, sdv = f_tr.mean().to_numpy(), f_tr.std().replace(0, 1).fillna(1).to_numpy()
+                    z = (f_tr.to_numpy() - mu) / sdv
+                    coef = _ridge(z, lv.to_numpy(), lam)
+                    sse = float(np.sum((lv.to_numpy() - np.column_stack([np.ones(len(lv)), z]) @ coef) ** 2))
+                    tau2 = sse / max(len(lv) - 1 - z.shape[1], 1)          # unexplained spread of event levels, degrees of freedom allowed for
+                    prior_fit = (mu, sdv, coef, max(tau2, 1e-4))
+                cache[key] = (beta, prior_fit)
+            else:
+                cache[key] = (None, None)
+        beta, prior_fit = cache[key]
+        ok = usable[mine]
+        Xe, ye = X[mine][ok], y[mine][ok]
+        if len(ye) == 0:
+            resid[mine] = 0.0
+            rows.append((eid, np.nan, np.nan, 1.0))
+            continue
+        if beta is None:                                     # too few earlier events: this event's own fit
+            r = _robust_fit(Xe, ye)
+            rows.append((eid, np.nan, np.nan, 1.0))
+        else:
+            r0 = ye - Xe @ beta
+            own = float(np.median(r0))
+            prior, w = np.nan, 1.0
+            if prior_fit is not None:
+                mu, sdv, coef, tau2 = prior_fit
+                prior = float(coef[0] + ((feats.loc[eid].to_numpy() - mu) / sdv) @ coef[1:])
+                var_own = 1.57 * float(max(np.var(r0), 1e-4)) / max(len(r0), 1)      # variance of the median of this many sections
+                w = tau2 / (tau2 + var_own)
+            level = w * own + (1 - w) * prior if not np.isnan(prior) else own
+            r = r0 - level
+            rows.append((eid, own, prior, w))
+        full = np.zeros(int(mine.sum()))
+        full[ok] = r
+        resid[mine] = full
+    return pd.Series(resid, index=sec.index), pd.DataFrame(rows, columns=["event_id", "own_level", "context_prior", "own_weight"])
+
+
+def section_signals(sec: pd.DataFrame, cfg: dict, guard: dict, weekday_max: int = 3, days_out: int | None = None,
+                    context: pd.DataFrame | None = None) -> pd.DataFrame:
     """sec: event_id, section, event_date, seats, sold, seat_value, resale_ratio. Adds pace_ratio, score, direction,
     change_pct, reason_codes. Maths, per event (all inputs are in the data; nothing here knows the planted truth):
       pace      logit of the sold share, against seat value, the bowl (the section's first character: lower / upper / floor)
@@ -125,16 +270,15 @@ def section_signals(sec: pd.DataFrame, cfg: dict, guard: dict, weekday_max: int 
                 acts (negative = priced too high)."""
     s = cfg["signal"]
     parts = []
+    sec = sec.reset_index(drop=True)
+    resid_all = pace_residuals(sec, cfg, days_out, context)[0] if cfg.get("model", {}).get("pooled", True) else None
     for eid, g in sec.groupby("event_id", sort=False):
-        g = g.copy()
         seats = g["seats"].to_numpy(float)
         sold = g["sold"].to_numpy(float)
         frac = np.where(seats > 0, sold / np.maximum(seats, 1), 0.0)
-        y = np.log(np.clip((sold + 0.5) / (seats + 1.0), 0.01, 0.995)) - np.log(1 - np.clip((sold + 0.5) / (seats + 1.0), 0.01, 0.995))
-        bowl = g["section"].astype(str).str[0]
-        face = np.log(np.maximum(g["avg_face"].to_numpy(float), 1e-6)) if "avg_face" in g.columns else np.zeros(len(g))
-        X = np.column_stack([g["seat_value"].to_numpy(float), (bowl == "2").to_numpy(float), (bowl == "F").to_numpy(float), face])
-        resid = _robust_fit(X, y)
+        y = _logit_share(sold, seats)
+        resid = resid_all.loc[g.index].to_numpy() if resid_all is not None else _robust_fit(_design(g), y)
+        g = g.copy()
         z_pace = resid / _robust_sigma(resid, s["sigma_floor_pace"])
         expect = 1 / (1 + np.exp(-(y - resid)))
         g["pace_ratio"] = (frac + 0.02) / (expect + 0.02)
@@ -147,7 +291,7 @@ def section_signals(sec: pd.DataFrame, cfg: dict, guard: dict, weekday_max: int 
         has_r = ~np.isnan(lr)
         rho = 0.0
         if has_r.sum() >= 8:      # the two z values move together a little (both follow sell-through); scale the sum by its own spread
-            rho = float(np.clip(pd.Series(z_pace[has_r]).rank().corr(pd.Series(z_res[has_r]).rank()), 0.0, 0.9))
+            rho = float(np.clip(np.nan_to_num(pd.Series(z_pace[has_r]).rank().corr(pd.Series(z_res[has_r]).rank())), 0.0, 0.9))
         score = np.where(has_r, (pw * z_pace + rw * np.nan_to_num(z_res)) / np.sqrt(pw ** 2 + rw ** 2 + 2 * pw * rw * rho), z_pace)
         score = np.where(sold >= s["min_seats_sold"], score, 0.0)
         g["score"] = score
@@ -276,3 +420,20 @@ def level_recommendations(cells: pd.DataFrame, sec: pd.DataFrame, pace: pd.DataF
                          None if v["top"] is None else round(v["top"], 2), v["seats"], round(v["floor"], 2),
                          round(v["ceiling"], 2), ",".join(reasons)))
     return pd.DataFrame(rows, columns=LEVEL_COLS)
+
+
+# --------------------------------------------------------------------------- no look-ahead
+def lookahead_violations(sec: pd.DataFrame, days_out: int, date_cols=("last_resale_date",)) -> pd.DataFrame:
+    """Rows of the section inputs that carry a date after the decision day (event date minus days_out). Must be empty."""
+    decision = pd.to_datetime(sec["event_date"]) - pd.Timedelta(days=int(days_out))
+    bad = pd.Series(False, index=sec.index)
+    for c in date_cols:
+        if c in sec.columns:
+            bad |= pd.to_datetime(sec[c]) > decision
+    return sec[bad]
+
+
+def assert_no_lookahead(sec: pd.DataFrame, days_out: int) -> None:
+    v = lookahead_violations(sec, days_out)
+    if len(v):
+        raise ValueError(f"{len(v)} input rows are dated after the decision day (e.g. {v.iloc[0]['event_id']} {v.iloc[0]['section']})")

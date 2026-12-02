@@ -39,6 +39,9 @@ variables:
   days_out:
     description: "Decision day for uc5_forecast, uc5_price and uc5_allot: days before each event (override per run with --params days_out=30)"
     default: "14"
+  run_ai_forecast:
+    description: "uc5_forecast also runs ai_forecast on the SQL warehouse and backtests it (slow): true or false. Override per run with --params run_ai_forecast=true"
+    default: "false"
   llm_small:
     description: Small LLM serving endpoint
     default: databricks-gpt-oss-20b

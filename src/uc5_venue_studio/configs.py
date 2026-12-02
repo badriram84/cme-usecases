@@ -1,4 +1,5 @@
 """Load and check the UC5 config files (guardrails, jurisdictions)."""
+import re
 from pathlib import Path
 
 import yaml
@@ -24,7 +25,7 @@ def load_jurisdictions(path=None) -> list[dict]:
     raw = yaml.safe_load(Path(path or CONFIG_DIR / "jurisdictions.yaml").read_text(encoding="utf-8"))
     rows = raw["jurisdictions"]
     for r in rows:
-        if list(r) != JURISDICTION_KEYS or len(str(r["state"])) != 2:
+        if list(r) != JURISDICTION_KEYS or not re.fullmatch(r"JUR-[A-Z]", str(r["state"])):
             raise ValueError(f"jurisdiction row has wrong keys or state: {r}")
         if "verify before use" not in str(r["notes"]).lower():
             raise ValueError(f"jurisdiction {r['state']}: notes must say 'verify before use'")

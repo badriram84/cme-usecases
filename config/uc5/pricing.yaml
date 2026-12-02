@@ -15,3 +15,7 @@ level:
   pace_k_pct: 4.0           # level adjustment per natural-log unit of its pace ratio against similar events, percent
   pace_cap_pct: 3.0
   weekday_adj_pct: -1.0     # events on a weekday (Mon-Thu) price a little lower
+model:
+  pooled: true              # slopes shared by the events decided on or before each event (false = every event fitted alone)
+  min_pool_events: 10       # fewer earlier events than this -> the event's own fit
+  context_ridge: 3.0        # ridge penalty of the regression of event levels on the event context

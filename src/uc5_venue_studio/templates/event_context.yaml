@@ -1,0 +1,9 @@
+name: event_context
+columns:
+  - {name: event_id, type: string, required: true, description: Event identifier, example: "EVT-1001"}
+  - {name: dow, type: string, required: true, allowed: [mon, tue, wed, thu, fri, sat, sun], description: Day of the week of the event, example: "sat"}
+  - {name: month, type: int, required: true, description: Calendar month of the event (1-12), example: "7"}
+  - {name: team_form, type: decimal, precision: 9, scale: 6, description: "Home team win rate over its last games before the event (0-1); blank for concerts and family shows", example: "0.60"}
+  - {name: competing, type: bool, required: true, description: A big event in the city within one day of this one, example: "false"}
+  - {name: weather, type: bool, required: true, description: Weather forecast flag for the event day (bad weather expected), example: "false"}
+  - {name: artist_tier, type: string, allowed: [A, B, C], description: "Artist draw tier for concerts (A strongest); blank for other events", example: "B"}

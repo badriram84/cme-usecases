@@ -6,7 +6,7 @@ hard_mode: true
 small_scale: 0.1
 season: {start: "2027-01-01", end: "2027-12-31"}
 
-venue: {venue_id: "VEN-01", name: "Arena 1", state: NC}
+venue: {venue_id: "VEN-01", name: "Arena 1", state: JUR-B}
 
 # Events over the season (one per day at most).
 full_events: {basketball: 45, hockey: 45, concert: 140, family: 70}
@@ -131,7 +131,9 @@ confounders:
 guardrail_scenarios:
   per_type_pct: 3.0
   min: 6
-  step_cap: {magnitude_pct: [120, 160], sections: 2}     # section so under-priced that the wanted rise is above the 10% step cap
-  jurisdiction_cap: {state: NH, magnitude_pct: [80, 120], sections: 2}   # event in a state with a 5% markup cap (example row)
+  # step_cap: planted only on sections with at least min_unsold_seats seats expected to stay unsold (at the event's expected demand and
+  # with the planted gap), so a price move has seats to apply to
+  step_cap: {magnitude_pct: [50, 90], sections: 2, candidate_factor: 4, eligibility: {min_unsold_seats: 40}}     # section so under-priced that the wanted rise is above the 10% step cap
+  jurisdiction_cap: {state: JUR-A, magnitude_pct: [80, 120], sections: 2}   # event in a state with a 5% markup cap (invented jurisdiction JUR-A, see jurisdictions.yaml)
   deal_floor: {magnitude_pct: [60, 90], level_share: 0.75, max_sections: 10}   # over-price the sections holding most of the cheapest level, which sits at the deal-sheet minimum
   ada_parity: {gap_pct: [0.4, 1.0], level_shock: 3.0}        # two neighbouring levels priced close together, one hot and one cold

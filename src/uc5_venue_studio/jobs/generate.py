@@ -17,7 +17,7 @@ sys.path.insert(0, str(SRC))
 from core import reader, templates  # noqa: E402
 from core.sqlrun import load_statements  # noqa: E402
 from uc5_venue_studio.gen.model import load_gen_config  # noqa: E402
-from uc5_venue_studio.gen.writer import SMALL_TABLES, TEMPLATES, generate, ingest_table  # noqa: E402
+from uc5_venue_studio.gen.writer import SMALL_TABLES, STANDARD_ONLY, TEMPLATES, generate, ingest_table  # noqa: E402
 
 SQL_DIR = SRC.parent / "sql" / "uc5" / "load"
 TRUTH_ERR_DDL = "event_id STRING, check_code STRING, section STRING, `row` STRING, seat STRING, description STRING"
@@ -26,14 +26,14 @@ TRUTH_GUARD_DDL = "event_id STRING, guardrail STRING, section STRING, price_leve
 TRUTH_PRICE_DDL = "event_id STRING, section STRING, planted STRING, magnitude_pct DOUBLE"
 SILVER = {"events": "silver_events", "seats": "silver_seats", "deal_sheet": "silver_deal_sheet",
           "kill_sheet": "silver_kill_sheet", "holds": "silver_holds", "resale_snapshots": "silver_resale_snapshots",
-          "ticketer_export": "silver_ticketer_export"}
+          "ticketer_export": "silver_ticketer_export", "event_context": "silver_event_context"}
 
 
 def run(spark, catalog: str, schema: str, out: str, scale: str, config=None, hard_mode: bool | None = None) -> dict:
     t0 = time.time()
     ds = generate(load_gen_config(config, small=scale == "small", hard_mode=hard_mode), out)
     print("generated:", ds.stats, f"in {time.time() - t0:.0f}s")
-    for name in SMALL_TABLES:
+    for name in SMALL_TABLES + STANDARD_ONLY:
         clean, rejects = ingest_table(out, "standard", name)
         if len(rejects):
             print(rejects["reject_reason"].head(3).tolist())
@@ -62,6 +62,9 @@ def run(spark, catalog: str, schema: str, out: str, scale: str, config=None, har
         print(f"{catalog}.{schema}.{t}: {counts[t]} rows")
     if bad:
         raise SystemExit("silver row counts differ from the files written: " + ", ".join(bad))
+    rep = spark.sql(load_statements(SQL_DIR / "40_sellthrough_report.sql", values)[0]).toPandas()
+    print("sell-through of sellable seats at the event (sold / sold + unsold), by event type and by bowl:")
+    print(rep.to_string(index=False))
     print(f"total {time.time() - t0:.0f}s; ticketer files {ds.stats['ticketer_bytes'] / 1e6:.0f} MB")
     return counts
 

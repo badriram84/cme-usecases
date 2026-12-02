@@ -25,7 +25,7 @@ DECOY_COLS = ["event_id", "decoy_type", "check_code", "section", "row", "seat", 
 DECOY_TYPES = ["aisle_pair", "release_on_event_day", "unkill", "within_tolerance", "same_seat_number"]
 GUARDRAIL_COLS = ["event_id", "guardrail", "section", "price_level", "description"]
 GUARDRAIL_TYPES = ["step_cap", "jurisdiction_cap", "deal_floor", "ada_parity"]
-CONTEXT_COLS = ["event_id", "dow", "month", "team_form", "competing", "weather", "artist_tier", "demand_adj"]
+CONTEXT_COLS = ["event_id", "dow", "month", "team_form", "competing", "weather", "artist_tier"]
 CODES = [f"M{j}" for j in range(1, 12)]
 PRICING_COLS = ["event_id", "section", "planted", "magnitude_pct"]
 
@@ -448,10 +448,24 @@ def _guardrails(ed: EventData, cfg: dict, types: set, grng, kind, mag, pricing_r
     def pick(k: int, cand: list) -> list:
         return [int(x) for x in grng.choice(cand, size=min(k, len(cand)), replace=False)] if cand else []
 
-    if "step_cap" in types:
+    done = len({r["event_id"] for r in rows if r["guardrail"] == "step_cap"})
+    if "step_cap" in types and done < cfg.get("_scenarios", 10 ** 9):
+        # only sections with enough seats left unsold, at the expected demand and with the planted gap, for a price move to apply
         lo, hi = g["step_cap"]["magnitude_pct"]
-        for c in pick(g["step_cap"]["sections"], free):
-            plant(c, True, round(float(grng.uniform(lo, hi)), 1), "step_cap", "section so under-priced the wanted rise is above the step cap")
+        need = g["step_cap"]["eligibility"]["min_unsold_seats"]
+        d, cat = cfg["demand"], ev["category"]
+        base = d["mean"][cat] + ed.adj + 2.0 * (ctx.rank - 0.5) + d["elasticity"] * (ctx.rank - (1 - (ed.level - 1) / (ed.levels - 1)))             - np.where(ctx.protected, 1.0, 0.0) - d["upper_bowl"] * ctx.upper
+        sellable = ~ctx.protected
+        chosen = 0
+        for c in pick(len(free), free):
+            if chosen >= g["step_cap"]["sections"]:
+                break
+            m = round(float(grng.uniform(lo, hi)), 1)
+            in_c = (ctx.sec_code == c) & sellable
+            p_bar = float((1 / (1 + np.exp(-(base[in_c] + d["elasticity"] * np.log1p(m / 100.0))))).mean()) if in_c.any() else 1.0
+            if in_c.sum() * (1 - p_bar) >= need:
+                plant(c, True, m, "step_cap", f"section so under-priced the wanted rise is above the step cap; about {in_c.sum() * (1 - p_bar):.0f} seats left unsold")
+                chosen += 1
     if "jurisdiction_cap" in types:
         ev["state"] = g["jurisdiction_cap"]["state"]
         lo, hi = g["jurisdiction_cap"]["magnitude_pct"]
@@ -473,8 +487,10 @@ def _guardrails(ed: EventData, cfg: dict, types: set, grng, kind, mag, pricing_r
             if cum >= g["deal_floor"]["level_share"] * total or len(chosen) >= g["deal_floor"]["max_sections"]:
                 break
         for c in chosen:
-            plant(c, False, round(float(grng.uniform(lo, hi)), 1), "", "")
-        rows[:] = [r for r in rows if r["guardrail"] != ""]
+            plant(c, False, round(float(grng.uniform(lo, hi)), 1), "deal_floor_section", "over-priced as part of the deal_floor scenario")
+        for r in rows:         # the over-priced sections are part of this scenario: the score keeps them out of the pricing suite
+            if r["guardrail"] == "deal_floor_section":
+                r.update(guardrail="deal_floor", price_level=top)
         rows.append({"event_id": eid, "guardrail": "deal_floor", "section": "", "price_level": top,
                      "description": f"sections holding {cum / total:.0%} of the cheapest level's seats are over-priced; a cut would take level "
                                     f"{top} below the deal-sheet minimum price"})
@@ -576,17 +592,27 @@ def event_context(cfg: dict, events: list[dict]) -> dict[str, dict]:
     return out
 
 
+def scenario_count(cfg: dict, n_events: int) -> int:
+    g = cfg["guardrail_scenarios"]
+    return min(n_events, max(g["min"], int(round(n_events * g["per_type_pct"] / 100))))
+
+
 def assign_guardrails(cfg: dict, n_events: int) -> dict[int, set]:
     """Which events get which guardrail scenario (hard mode): per_type_pct of events each (at least `min`)."""
     if not cfg.get("hard_mode"):
         return {}
     g = cfg["guardrail_scenarios"]
     rng = np.random.default_rng([cfg["seed"], 32])
-    k = min(n_events, max(g["min"], int(round(n_events * g["per_type_pct"] / 100))))
+    k = scenario_count(cfg, n_events)
     out: dict[int, set] = {}
     free = list(range(n_events))
     for t in GUARDRAIL_TYPES:                      # one scenario per event, so a scenario never hides another
-        pick = [int(x) for x in rng.choice(free, size=min(k, len(free)), replace=False)]
+        # step_cap needs a section with seats left unsold (see eligibility): more candidate events than scenarios, the first k
+        # events (in date order) that have an eligible section get one
+        n_pick = k
+        if t == "step_cap":                          # leave k events for each of the other types
+            n_pick = max(k, min(k * int(g["step_cap"].get("candidate_factor", 1)), len(free) - k * (len(GUARDRAIL_TYPES) - 1)))
+        pick = [int(x) for x in rng.choice(free, size=min(n_pick, len(free)), replace=False)]
         for i in pick:
             out[i] = {t}
         free = [i for i in free if i not in pick]
@@ -667,6 +693,7 @@ def build_dataset(cfg: dict, ticketer_sink=None, keep_ticketer: bool = False, li
     decoy_types = assign_decoys(cfg, len(events), codes)
     context = event_context(cfg, events)
     gr_types = assign_guardrails(cfg, len(events))
+    cfg = {**cfg, "_scenarios": scenario_count(cfg, len(events))}       # step_cap stops at this many events
     pricing_rows, err_rows, decoy_rows, gr_rows = [], [], [], []
     kills, holds, deals, resales = [], [], [], []
     kept, tick_rows = {}, 0
@@ -698,8 +725,8 @@ def build_dataset(cfg: dict, ticketer_sink=None, keep_ticketer: bool = False, li
     decoys = pd.DataFrame(decoy_rows, columns=DECOY_COLS)
     pricing = pd.DataFrame(pricing_rows, columns=PRICING_COLS)
     guardrails = pd.DataFrame(gr_rows, columns=GUARDRAIL_COLS)
-    ctx_df = pd.DataFrame(list(context.values()), columns=CONTEXT_COLS)
-    stats = {"rows": {**{k: len(v) for k, v in tables.items()}, "ticketer_export": tick_rows},
+    ctx_df = pd.DataFrame(list(context.values()), columns=CONTEXT_COLS)   # demand_adj stays inside the generator
+    stats = {"rows": {**{k: len(v) for k, v in tables.items()}, "ticketer_export": tick_rows, "event_context": len(ctx_df)},
              "events_by_category": tables["events"]["category"].value_counts().to_dict(),
              "manifest_errors_by_code": errors["check_code"].value_counts().to_dict(),
              "decoys_by_type": decoys["decoy_type"].value_counts().to_dict(),

@@ -100,6 +100,8 @@ resources:
       parameters:
         - name: days_out
           default: "${var.days_out}"
+        - name: run_ai_forecast
+          default: "${var.run_ai_forecast}"
       environments:
         - environment_key: default
           spec:
@@ -122,6 +124,8 @@ resources:
               - ${var.warehouse_id}
               - --days-out
               - "{{job.parameters.days_out}}"
+              - --run-ai-forecast
+              - "{{job.parameters.run_ai_forecast}}"
 
     uc5_price:
       name: uc5_price

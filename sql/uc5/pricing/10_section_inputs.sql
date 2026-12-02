@@ -1,6 +1,8 @@
 -- Inputs for price bands and the allotment board: one row per event x section as of `days_out` days before the event.
 -- Seat value from view and distance scores, tickets sold so far, average face price, resale-to-face ratio over the 7 days
 -- up to the cut-off, deal sheet limits, jurisdiction caps, holds, and the forecast (when gold_sellthrough_forecast has it).
+-- Nothing dated after the decision day (event date - days_out) goes in: sales are counted from gold_sales_pace at days_out, resale from the
+-- 7 days up to the cut-off, the forecast at days_out. last_resale_date lets the job prove it (engine.lookahead_violations).
 -- Placeholders ${catalog}, ${schema}, ${days_out}, ${w_view}, ${w_dist}. Read by uc5_price and uc5_allot.
 
 WITH sec AS (
@@ -19,7 +21,7 @@ val AS (
   GROUP BY e.event_id, s.section
 ),
 resale AS (
-  SELECT r.event_id, r.section, AVG(r.price) AS avg_resale
+  SELECT r.event_id, r.section, AVG(r.price) AS avg_resale, MAX(CAST(r.snapshot_at AS DATE)) AS last_resale_date
   FROM ${catalog}.${schema}.silver_resale_snapshots r
   JOIN ${catalog}.${schema}.silver_events e ON e.event_id = r.event_id
   WHERE CAST(r.snapshot_at AS DATE) BETWEEN DATE_SUB(e.event_date, ${days_out} + 6) AND DATE_SUB(e.event_date, ${days_out})
@@ -40,7 +42,7 @@ SELECT sec.event_id, sec.section, e.category, e.event_date, e.state, CAST(sec.se
        CAST(sec.held_seats AS INT) AS held_seats, CAST(sec.sold AS INT) AS sold,
        CAST(sec.face_sum / NULLIF(sec.seats, 0) AS DOUBLE) AS avg_face, CAST(val.seat_value AS DOUBLE) AS seat_value,
        CAST(val.ada_seats AS INT) AS ada_seats,
-       CAST(resale.avg_resale / NULLIF(sec.face_sum / NULLIF(sec.seats, 0), 0) AS DOUBLE) AS resale_ratio,
+       CAST(resale.avg_resale / NULLIF(sec.face_sum / NULLIF(sec.seats, 0), 0) AS DOUBLE) AS resale_ratio, resale.last_resale_date,
        CAST(d.min_price AS DOUBLE) AS deal_min_price, CAST(d.max_price AS DOUBLE) AS deal_max_price,
        CAST(j.resale_markup_cap_pct AS DOUBLE) AS markup_cap_pct, CAST(j.fee_cap_pct AS DOUBLE) AS fee_cap_pct,
        fc.forecast_p50, fc.forecast_p80, fc.method, hold.first_release

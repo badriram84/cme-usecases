@@ -55,3 +55,14 @@ Source: the event calendar. One row per event.
 - `category` - `concert`, `basketball`, `hockey` or `family`.
 - `event_date`, `on_sale_date` - when it happens and when tickets go on sale.
 - `state` - the venue's US state, used to look up resale rules (`gold_jurisdiction_rule`).
+
+## event_context
+Source: the pricing team's own calendar and watch list. One row per event, everything known before the event (never the planted gaps).
+- `event_id` - the event.
+- `dow`, `month` - day of the week (`mon`..`sun`) and calendar month.
+- `team_form` - home team win rate over its last games before the event (0-1); blank for concerts and family shows.
+- `competing` - a big event in the city within one day of this one.
+- `weather` - the weather forecast flags bad weather for the event day.
+- `artist_tier` - artist draw tier for concerts (`A` strongest, `B`, `C`); blank for other events.
+The sold-share model of the price bands uses these as event-level covariates. The jurisdiction code in `events.state` is invented (JUR-A..JUR-F).
+

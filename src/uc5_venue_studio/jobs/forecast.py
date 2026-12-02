@@ -1,8 +1,9 @@
 """uc5_forecast: sales pace and the sell-through forecast per event x section x price level.
 
 1. SQL builds gold_sales_pace (sold by days-before-event) and gold_sales_daily.
-2. ai_forecast runs on the SQL warehouse (daily sales per event and price level). The comparables pace-curve model (plain
-   Python, comparables.py) always runs too: it is the fallback and the benchmark.
+2. The comparables pace-curve model (plain Python, comparables.py) always runs. ai_forecast (SQL warehouse, daily sales per
+   event and price level) runs only when asked (--run-ai-forecast true, job parameter run_ai_forecast, default false): it is the
+   slow part, so the routine forecast stays short and the backtest turns it on to compare the two methods in MLflow.
 3. Both are backtested on the generated season treated as played (each event forecast from the sales before its cut-off,
    against its final sales): event-level MAPE at 30, 14 and 7 days out. ai_forecast is used when it ran and its MAPE at the
    decision day is within config ai_max_mape_ratio of the comparables; otherwise the comparables model is used. The method
@@ -46,10 +47,12 @@ def backtest(cells_by_d: dict, comp: cmp_mod.Comparables, actual: pd.DataFrame) 
     return out
 
 
-def choose_method(cfg: dict, ai_bt: dict | None, cmp_bt: dict) -> tuple[str, str]:
+def choose_method(cfg: dict, ai_bt: dict | None, cmp_bt: dict, ai_requested: bool = True) -> tuple[str, str]:
     """ai_forecast first. It is kept only if, at every backtest day, its MAPE is within ai_max_mape_ratio of the comparables'."""
     if "ai_forecast" not in cfg["method_preference"]:
         return cmp_mod.METHOD, "ai_forecast not preferred"
+    if not ai_requested:
+        return cmp_mod.METHOD, "ai_forecast not requested (run_ai_forecast=false); comparables pace curve used"
     if ai_bt is None:
         return cmp_mod.METHOD, "ai_forecast did not run"
     ratios = {d: (ai_bt[d]["mape"] / cmp_bt[d]["mape"] if cmp_bt[d]["mape"] else float("inf")) for d in cfg["backtest_days_out"]}
@@ -107,7 +110,8 @@ def log_mlflow(cfg: dict, workspace_client, backtests: dict, method: str, why: s
         return f"MLflow not logged: {str(e)[:200]}"
 
 
-def run(spark, catalog: str, schema: str, warehouse_id: str | None, workspace_client=None, days_out: int | None = None) -> dict:
+def run(spark, catalog: str, schema: str, warehouse_id: str | None, workspace_client=None, days_out: int | None = None,
+        run_ai_forecast: bool = False) -> dict:
     t0 = time.time()
     fq = f"{catalog}.{schema}"
     cfg = cmp_mod.load_forecast_config()
@@ -130,7 +134,7 @@ def run(spark, catalog: str, schema: str, warehouse_id: str | None, workspace_cl
     print("comparables backtest:", {d: round(v["mape"], 4) for d, v in cmp_bt.items()}, f"({time.time() - t0:.0f}s)")
 
     ai_cells, ai_bt, ai_error = None, None, None
-    if "ai_forecast" in cfg["method_preference"]:
+    if run_ai_forecast and "ai_forecast" in cfg["method_preference"]:
         try:
             ai_cells = run_ai(spark, catalog, schema, warehouse_id, workspace_client, cfg, days, by_d, events)
             ai_bt = backtest(ai_cells, comp, actual)
@@ -138,7 +142,7 @@ def run(spark, catalog: str, schema: str, warehouse_id: str | None, workspace_cl
         except Exception as e:  # warehouse missing, ai_forecast unavailable, timeout: fall back and say why
             ai_error = str(e)[:300]
             print("ai_forecast not used:", ai_error)
-    method, why = choose_method(cfg, ai_bt, cmp_bt)
+    method, why = choose_method(cfg, ai_bt, cmp_bt, run_ai_forecast)
     print(f"METHOD USED: {method} ({why})")
     cells = ai_cells if method == ai_mod.METHOD else cmp_cells
     final = pd.concat([cells[d] for d in days], ignore_index=True)[STAGE_COLS]
@@ -168,9 +172,12 @@ def main() -> None:
     p.add_argument("--schema", required=True)
     p.add_argument("--warehouse-id", default=None)
     p.add_argument("--days-out", type=int, default=None, help="decision day, days before each event (default: forecast.yaml decision_days_out)")
+    p.add_argument("--run-ai-forecast", choices=["true", "false"], default="false",
+                   help="also run ai_forecast on the SQL warehouse and backtest it against the comparables (slow; default false)")
     a = p.parse_args()
     from pyspark.sql import SparkSession
-    run(SparkSession.builder.getOrCreate(), a.catalog, a.schema, a.warehouse_id, days_out=a.days_out)
+    run(SparkSession.builder.getOrCreate(), a.catalog, a.schema, a.warehouse_id, days_out=a.days_out,
+        run_ai_forecast=a.run_ai_forecast == "true")
 
 
 if __name__ == "__main__":

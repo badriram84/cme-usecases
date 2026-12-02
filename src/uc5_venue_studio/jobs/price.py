@@ -32,7 +32,15 @@ SIGNAL_DDL = ("event_id STRING, section STRING, seat_value DOUBLE, pace_ratio DO
 def read_inputs(spark, catalog, schema, days_out, pcfg) -> pd.DataFrame:
     w = pcfg["value_weights"]
     vals = {"catalog": catalog, "schema": schema, "days_out": days_out, "w_view": w["view"], "w_dist": w["distance"]}
-    return spark.sql(load_statements(INPUT_SQL, vals)[0]).toPandas()
+    sec = spark.sql(load_statements(INPUT_SQL, vals)[0]).toPandas()
+    engine.assert_no_lookahead(sec, days_out)      # nothing dated after the decision day
+    return sec
+
+
+def read_context(spark, catalog, schema) -> pd.DataFrame:
+    """event_context (known before the event) from silver; never the truth tables."""
+    return spark.sql(f"SELECT event_id, dow, CAST(month AS INT) AS month, CAST(team_form AS DOUBLE) AS team_form, competing, weather, "
+                     f"artist_tier FROM {catalog}.{schema}.silver_event_context").toPandas()
 
 
 def run(spark, catalog: str, schema: str, days_out: int | None = None) -> dict:
@@ -48,7 +56,8 @@ def run(spark, catalog: str, schema: str, days_out: int | None = None) -> dict:
     comp = cmp_mod.Comparables(pace, events, fcfg)
     at_d = pace[pace["days_out"] == d]
     pace_lv = cmp_mod.pace_table(at_d, comp, d)
-    sig = engine.section_signals(sec, pcfg, guard, fcfg["comparables"]["weekday_max"])
+    sig = engine.section_signals(sec, pcfg, guard, fcfg["comparables"]["weekday_max"], days_out=d,
+                                 context=read_context(spark, catalog, schema))
     levels = engine.level_recommendations(at_d, sig, pace_lv, pcfg, guard, fcfg["comparables"]["weekday_max"])
     levels["days_out"] = d
     print(f"signals {len(sig)} rows, levels {len(levels)} rows; "

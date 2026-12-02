@@ -6,4 +6,4 @@ columns:
   - {name: category, type: string, required: true, allowed: [concert, basketball, hockey, family], description: Kind of event, example: "concert"}
   - {name: event_date, type: date, required: true, description: Date of the event, example: "2027-04-12"}
   - {name: on_sale_date, type: date, description: Date tickets go on sale, example: "2027-01-15"}
-  - {name: state, type: string, description: Two-letter US state of the venue (used for resale rules), example: "NC"}
+  - {name: state, type: string, description: Jurisdiction code of the venue (used for resale rules), example: "JUR-B"}
