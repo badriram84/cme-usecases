@@ -39,6 +39,8 @@ resources:
             parameters:
               - --user
               - ${var.lakebase_user}
+              - --as-of-date
+              - ${var.uc5_as_of_date}
 
     uc5_generate:
       name: uc5_generate
@@ -63,6 +65,8 @@ resources:
               - raw
               - --scale
               - ${var.gen_scale}
+              - --hard-mode
+              - ${var.hard_mode}
 
     uc5_build_manifest:
       name: uc5_build_manifest
@@ -87,9 +91,74 @@ resources:
               - ${var.uc5_schema}
               - --user
               - ${var.lakebase_user}
+              - --as-of-date
+              - ${var.uc5_as_of_date}
 
-    uc5_score_manifest:
-      name: uc5_score_manifest
+    uc5_forecast:
+      name: uc5_forecast
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+              - "databricks-sdk>=0.171.0"
+      tasks:
+        - task_key: forecast
+          environment_key: default
+          spark_python_task:
+            python_file: ../src/uc5_venue_studio/jobs/forecast.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${var.uc5_schema}
+              - --warehouse-id
+              - ${var.warehouse_id}
+
+    uc5_price:
+      name: uc5_price
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+      tasks:
+        - task_key: price
+          environment_key: default
+          spark_python_task:
+            python_file: ../src/uc5_venue_studio/jobs/price.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${var.uc5_schema}
+
+    uc5_allot:
+      name: uc5_allot
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+      tasks:
+        - task_key: allot
+          environment_key: default
+          spark_python_task:
+            python_file: ../src/uc5_venue_studio/jobs/allot.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${var.uc5_schema}
+
+    uc5_score:
+      name: uc5_score
       max_concurrent_runs: 1
       environments:
         - environment_key: default
@@ -101,9 +170,11 @@ resources:
         - task_key: score
           environment_key: default
           spark_python_task:
-            python_file: ../src/uc5_venue_studio/jobs/score_manifest.py
+            python_file: ../src/uc5_venue_studio/jobs/score.py
             parameters:
               - --catalog
               - ${var.catalog}
               - --schema
               - ${var.uc5_schema}
+              - --volume
+              - raw

@@ -22,6 +22,7 @@ value_maps:
     Sold: sold
     On Hold: held
     Killed: killed
+    Ops Reserve: ops
   channel:
     Box Office: primary
     Season Tix: season

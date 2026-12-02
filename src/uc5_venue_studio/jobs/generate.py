@@ -21,15 +21,16 @@ from uc5_venue_studio.gen.writer import SMALL_TABLES, TEMPLATES, generate, inges
 
 SQL_DIR = SRC.parent / "sql" / "uc5" / "load"
 TRUTH_ERR_DDL = "event_id STRING, check_code STRING, section STRING, `row` STRING, seat STRING, description STRING"
+TRUTH_DECOY_DDL = "event_id STRING, decoy_type STRING, check_code STRING, section STRING, `row` STRING, seat STRING, description STRING"
 TRUTH_PRICE_DDL = "event_id STRING, section STRING, planted STRING, magnitude_pct DOUBLE"
 SILVER = {"events": "silver_events", "seats": "silver_seats", "deal_sheet": "silver_deal_sheet",
           "kill_sheet": "silver_kill_sheet", "holds": "silver_holds", "resale_snapshots": "silver_resale_snapshots",
           "ticketer_export": "silver_ticketer_export"}
 
 
-def run(spark, catalog: str, schema: str, out: str, scale: str, config=None) -> dict:
+def run(spark, catalog: str, schema: str, out: str, scale: str, config=None, hard_mode: bool | None = None) -> dict:
     t0 = time.time()
-    ds = generate(load_gen_config(config, small=scale == "small"), out)
+    ds = generate(load_gen_config(config, small=scale == "small", hard_mode=hard_mode), out)
     print("generated:", ds.stats, f"in {time.time() - t0:.0f}s")
     for name in SMALL_TABLES:
         clean, rejects = ingest_table(out, "standard", name)
@@ -40,6 +41,8 @@ def run(spark, catalog: str, schema: str, out: str, scale: str, config=None) -> 
         reader.to_spark_df(spark, clean, ddl).createOrReplaceTempView(f"stg_{name}")
     reader.to_spark_df(spark, ds.manifest_errors.astype(str).replace({"nan": None}), TRUTH_ERR_DDL) \
         .createOrReplaceTempView("stg_truth_manifest_errors")
+    reader.to_spark_df(spark, ds.decoys.astype(str).replace({"nan": None}), TRUTH_DECOY_DDL) \
+        .createOrReplaceTempView("stg_truth_decoys")
     reader.to_spark_df(spark, ds.pricing_truth, TRUTH_PRICE_DDL).createOrReplaceTempView("stg_truth_pricing")
     values = {"catalog": catalog, "schema": schema, "source_dir": out.rstrip("/")}
     for f in ("20_load_silver.sql", "30_load_big.sql"):
@@ -51,7 +54,7 @@ def run(spark, catalog: str, schema: str, out: str, scale: str, config=None) -> 
         print(f"{catalog}.{schema}.{silver}: {counts[silver]} rows (written {ds.stats['rows'][table]})")
         if counts[silver] != ds.stats["rows"][table]:
             bad.append(silver)
-    for t in ("truth_manifest_errors", "truth_pricing_planted"):
+    for t in ("truth_manifest_errors", "truth_decoys", "truth_pricing_planted"):
         counts[t] = spark.sql(f"SELECT COUNT(*) AS n FROM {catalog}.{schema}.{t}").collect()[0]["n"]
         print(f"{catalog}.{schema}.{t}: {counts[t]} rows")
     if bad:
@@ -66,12 +69,14 @@ def main() -> None:
     p.add_argument("--schema", required=True)
     p.add_argument("--volume", required=True)
     p.add_argument("--scale", choices=["full", "small"], default="full", help="data size (small = 10%% of the events)")
+    p.add_argument("--hard-mode", choices=["true", "false", "config"], default="config",
+                   help="decoys and messiness (config = the hard_mode flag in config/uc5/gen.yaml)")
     p.add_argument("--out", default=None, help="standard output folder (default: the Volume's standard/ folder)")
     a = p.parse_args()
     from pyspark.sql import SparkSession
     spark = SparkSession.builder.getOrCreate()
     out = a.out or f"/Volumes/{a.catalog}/{a.schema}/{a.volume}/standard/"
-    run(spark, a.catalog, a.schema, out, a.scale)
+    run(spark, a.catalog, a.schema, out, a.scale, hard_mode=None if a.hard_mode == "config" else a.hard_mode == "true")
 
 
 if __name__ == "__main__":

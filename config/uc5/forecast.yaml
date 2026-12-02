@@ -1,0 +1,23 @@
+# UC5 pace and forecast settings. Plain numbers; the maths is in src/uc5_venue_studio/forecast.
+# Method: ai_forecast on the SQL warehouse first; the comparables pace-curve model (plain Python) when ai_forecast is not
+# available, fails, or backtests worse than the comparables by more than ai_max_mape_ratio at the decision day.
+method_preference: [ai_forecast, comparables_pace_curve]
+ai_max_mape_ratio: 1.5
+decision_days_out: 14          # pricing and allotment are worked out this many days before each event
+backtest_days_out: [30, 14, 7]
+grid: [0, 1, 2, 3, 5, 7, 10, 14, 21, 30, 45, 60, 90, 120, 150, 180, 210]   # days-before-event points kept in gold_sales_pace
+
+comparables:
+  min_comps: 3                 # fewer finished similar events than this -> fall back to a wider group
+  weekday_max: 3               # Monday=0 .. Thursday=3 are weekday events; Friday-Sunday are weekend events
+  onsale_bucket_days: [90, 120, 160]   # on-sale length buckets: <90, 90-119, 120-159, 160+
+  p80_share_quantile: 0.95     # cautious case uses this quantile of the share sold by then (higher = fewer sales to come = more cautious)
+  prior_weight: 0.3            # weight of the similar-events prior against the section's own sales so far
+
+ai:
+  interval_width: 0.6          # ai_forecast prediction interval: lower bound = 20th percentile (cautious case)
+  timeout_s: 1500              # give up on the warehouse call after this long and use the comparables model
+
+# Targets for the forecast suite: event-level MAPE of final sell-through at each days-out point (fractions).
+targets:
+  mape_event: {30: 0.10, 14: 0.06, 7: 0.04}

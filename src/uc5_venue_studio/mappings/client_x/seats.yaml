@@ -14,6 +14,7 @@ columns:
   Companion: is_companion
   View: view_score
   Dist: distance_score
+  Aisle Pair: aisle_pair_seat_id
 strip_money:
 - x
 - y

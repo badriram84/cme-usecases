@@ -1,6 +1,8 @@
 # UC5 synthetic data generator. One invented arena; all names and numbers are synthetic.
 # `small` multiplies the event counts by small_scale (rows per event do not change).
 seed: 20270102
+# hard_mode adds decoys (valid data that looks like an error) and messiness; scoring runs use it. Settings under `hard:`.
+hard_mode: true
 small_scale: 0.1
 season: {start: "2027-01-01", end: "2027-12-31"}
 
@@ -79,7 +81,22 @@ planted_pricing:
   over: {magnitude_pct: [10, 35]}
   under: {magnitude_pct: [10, 40]}
 
-# Manifest errors M1..M10: each code lands on max(per_code_min, per_code_pct of events) distinct events.
+# Operational seats (medical, security, spotter) reserved per event: total seats drawn from this range, split in blocks.
+ops: {seats: [10, 30], blocks: 3}
+
+# Hard mode. decoy_pct: share of events that get each decoy type (at least decoy_min events). Decoys are written to
+# truth/decoys.csv; the checks must not flag them. aisle_pairs: accessible seats whose companion sits across an aisle.
+hard:
+  decoy_pct: 4.0
+  decoy_min: 2
+  aisle_pairs_per_config: 4
+  aisle_gap: [5, 9]                 # seats between the accessible seat and its aisle companion
+  within_tolerance_pct: [1.5, 1.9]  # sellable vs deal capacity for the tolerance decoy (tolerance is 2.0)
+  coupled_pct: 3.0                  # share of events with two errors (M3 + M9) on the same seat (at least decoy_min)
+  messy_row_share: 0.05             # share of messy hold / kill rows with trailing spaces or lower-case section codes
+  range_text: ["{a}-{b}", "{a} to {b}"]   # messy kill sheet writes the seat range as one text column
+
+# Manifest errors M1..M11: each code lands on max(per_code_min, per_code_pct of events) distinct events.
 planted_manifest:
   per_code_pct: 4.0
   per_code_min: 2

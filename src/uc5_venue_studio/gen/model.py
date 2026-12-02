@@ -21,11 +21,18 @@ CATEGORIES = ["basketball", "hockey", "concert", "family"]
 TICKETER_COLS = ["event_id", "seat_id", "status", "price_level", "face_price", "sold_price", "sold_at", "channel",
                  "is_accessible", "is_companion"]
 ERROR_COLS = ["event_id", "check_code", "section", "row", "seat", "description"]
+DECOY_COLS = ["event_id", "decoy_type", "check_code", "section", "row", "seat", "description"]
+DECOY_TYPES = ["aisle_pair", "release_on_event_day", "pending_then_confirmed", "within_tolerance", "same_seat_number"]
+CODES = [f"M{j}" for j in range(1, 12)]
 PRICING_COLS = ["event_id", "section", "planted", "magnitude_pct"]
 
 
-def load_gen_config(path=None, small: bool = False) -> dict:
+def load_gen_config(path=None, small: bool = False, hard_mode: bool | None = None) -> dict:
+    """`hard_mode` overrides the flag in gen.yaml (None keeps the file's value)."""
     cfg = yaml.safe_load(Path(path or CONFIG_PATH).read_text(encoding="utf-8"))
+    if hard_mode is not None:
+        cfg["hard_mode"] = bool(hard_mode)
+    cfg["hard_mode"] = bool(cfg.get("hard_mode"))
     scale = cfg["small_scale"] if small else 1.0
     cfg["targets"] = {k: max(1, int(v * scale + 0.5)) for k, v in cfg["full_events"].items()}
     cfg["scale"], cfg["small"] = scale, small
@@ -48,6 +55,7 @@ class SeatCtx:
         self.view = df["view_score"].to_numpy(float)
         self.dist = df["distance_score"].to_numpy(float)
         self.blocked = df["blocked"].to_numpy(bool)
+        self.paired = df["aisle_pair_seat_id"].notna().to_numpy(bool) if "aisle_pair_seat_id" in df.columns else np.zeros(self.n, bool)
         value = 0.6 * self.view + 0.4 * self.dist
         self.rank = (np.argsort(np.argsort(value, kind="stable"), kind="stable") + 0.5) / self.n  # 1 = best
         key = df["section"] + "|" + df["row"]
@@ -95,7 +103,7 @@ class EventData:
     levels: int = 0
     level_price: dict = field(default_factory=dict)
     level: np.ndarray = None
-    occ: np.ndarray = None          # 0 free, 1 confirmed kill, 2 pending kill, 3 hold
+    occ: np.ndarray = None          # 0 free, 1 confirmed kill, 2 pending kill, 3 hold, 4 operational (medical, security, spotter)
     kills: list = field(default_factory=list)
     holds: list = field(default_factory=list)
     ticketer: pd.DataFrame = None
@@ -111,6 +119,7 @@ class Dataset:
     tables: dict
     pricing_truth: pd.DataFrame
     manifest_errors: pd.DataFrame
+    decoys: pd.DataFrame
     seat_maps: dict
     cfg: dict
     ticketer: dict = field(default_factory=dict)
@@ -238,6 +247,91 @@ def _holds(ed: EventData, cfg: dict, force_ada_hold: bool) -> None:
         remaining[party] -= n
 
 
+def _ops_seats(ed: EventData, cfg: dict) -> None:
+    """Reserve 10-30 operational seats (medical, security, spotters) in a few blocks of free, non-accessible seats."""
+    rng, ctx = ed.rng, ed.ctx
+    lo, hi = cfg["ops"]["seats"]
+    total = int(rng.integers(lo, hi + 1))
+    blocks = int(cfg["ops"]["blocks"])
+    sizes = [total // blocks + (1 if k < total % blocks else 0) for k in range(blocks)]
+    for size in sizes:
+        left = size
+        for _ in range(20):
+            if left <= 0:
+                break
+            r = ctx.place(rng, ed.occ, left, ~ctx.protected)
+            if r is None:
+                break
+            ed.occ[r[0]:r[1] + 1] = 4
+            left -= r[1] - r[0] + 1
+
+
+def _same_number_ranges(ed: EventData, length: int, n: int = 3):
+    """n free ranges with the same row label and seat numbers in n different sections (None if none found)."""
+    rng, ctx = ed.rng, ed.ctx
+    for _ in range(200):
+        r = ctx.place(rng, ed.occ, length, ~ctx.protected)
+        if r is None:
+            return None
+        row, a, b = ctx.row[r[0]], int(ctx.seatno[r[0]]), int(ctx.seatno[r[1]])
+        found = [(r[0], r[1])]
+        for sec in rng.permutation(ctx.sections):
+            g = ctx.rg_index.get(f"{sec}|{row}")
+            if g is None or sec == ctx.section[r[0]] or b > ctx.rg_len[g]:
+                continue
+            i0 = int(ctx.rg_start[g] + a - 1)
+            i1 = int(ctx.rg_start[g] + b - 1)
+            if (ed.occ[i0:i1 + 1] == 0).all() and not ctx.protected[i0:i1 + 1].any():
+                found.append((i0, i1))
+            if len(found) == n:
+                return found
+    return None
+
+
+def _decoys(ed: EventData, cfg: dict, types: set, rows: list) -> None:
+    """Valid data that looks like an error (hard mode). Each decoy is recorded in `rows` (truth/decoys.csv)."""
+    rng, ctx, ev = ed.rng, ed.ctx, ed.ev
+    eid = ev["event_id"]
+    parties = list(cfg["holds"]["parties"][ev["category"]])
+
+    def row(dtype, code, i, desc, seat=""):
+        rows.append({"event_id": eid, "decoy_type": dtype, "check_code": code, "section": ctx.section[i], "row": ctx.row[i],
+                     "seat": seat, "description": desc})
+
+    if "release_on_event_day" in types:
+        plain = [x for x in ed.holds if not x["accessible_flag"]]
+        if plain:
+            x = plain[int(rng.integers(len(plain)))]
+            x["release_date"], x["_decoy"] = ev["event_date"], True
+            rows.append({"event_id": eid, "decoy_type": "release_on_event_day", "check_code": "M7", "section": x["section"],
+                         "row": x["row"], "seat": x["seat_from"], "description": "hold releases on the event day itself (valid)"})
+    if "pending_then_confirmed" in types:
+        conf = [k for k in ed.kills if k["status"] == "confirmed" and not k.get("_decoy")]
+        if conf:
+            k = conf[int(rng.integers(len(conf)))]
+            pend = {**k, "status": "pending", "_decoy": True}
+            ed.kills.insert(ed.kills.index(k), pend)      # the older sheet row comes first; the newer sheet confirms it
+            rows.append({"event_id": eid, "decoy_type": "pending_then_confirmed", "check_code": "M6", "section": k["section"],
+                         "row": k["row"], "seat": k["seat_from"],
+                         "description": "kill was pending, then confirmed in a newer kill sheet; the seats are killed"})
+    if "same_seat_number" in types:
+        found = _same_number_ranges(ed, int(rng.integers(3, 7)))
+        if found and len(found) == 3:
+            (a0, a1), (b0, b1), (c0, c1) = found
+            ed.occ[a0:a1 + 1] = 3
+            ed.occ[c0:c1 + 1] = 3
+            ed.occ[b0:b1 + 1] = 1
+            rel = max(ev["event_date"] - timedelta(days=30), ev["on_sale_date"])
+            ed.holds.append({"event_id": eid, "party": parties[0], **ctx.rng_dict(a0, a1), "release_date": rel,
+                             "accessible_flag": False, "_decoy": True})
+            ed.holds.append({"event_id": eid, "party": parties[1], **ctx.rng_dict(c0, c1), "release_date": rel,
+                             "accessible_flag": False, "_decoy": True})
+            ed.kills.append({"event_id": eid, **ctx.rng_dict(b0, b1), "reason": "other", "status": "confirmed", "_decoy": True})
+            d = "same row and seat numbers as a hold in another section (different seats)"
+            for code, i in (("M1", a0), ("M1", b0), ("M2", a0), ("M2", c0)):
+                row("same_seat_number", code, i, d, seat=int(ctx.seatno[i]))
+
+
 def _sales(ed: EventData, cfg: dict, shock: np.ndarray, kind_sec: np.ndarray) -> pd.DataFrame:
     """Ticketer frame: statuses from the kill and hold maps, sales by seat value against price, sales curve over time."""
     rng, ctx, ev = ed.rng, ed.ctx, ed.ev
@@ -249,7 +343,8 @@ def _sales(ed: EventData, cfg: dict, shock: np.ndarray, kind_sec: np.ndarray) ->
     demand = rng.normal(cfg["demand"]["mean"][cat], cfg["demand"]["sd"])
     logit = demand + 2.0 * (ctx.rank - 0.5) + 4.0 * surplus + shock[ctx.sec_code] - np.where(ctx.protected, 1.0, 0.0)
     sold = (ed.occ == 0) & (rng.random(n) < 1 / (1 + np.exp(-logit)))
-    status = np.where(ed.occ == 1, "killed", np.where(ed.occ == 0, np.where(sold, "sold", "available"), "held")).astype(object)
+    status = np.where(ed.occ == 1, "killed", np.where(ed.occ == 0, np.where(sold, "sold", "available"),
+                                                       np.where(ed.occ == 4, "ops", "held"))).astype(object)
     # sales curve: front-loaded rush plus a later body; under-priced sections sell out early, over-priced late
     m = int(sold.sum())
     u = rng.random(m)
@@ -281,7 +376,9 @@ def _resale(ed: EventData, cfg: dict, kind_sec: np.ndarray, mag_sec: np.ndarray)
     rs = cfg["resale"]
     n_sold = pd.Series(ed.sold).groupby(ctx.sec_code).sum().to_numpy()
     n_free = pd.Series(ed.occ == 0).groupby(ctx.sec_code).sum().to_numpy()
-    face_mean = pd.Series(ed.face).groupby(ctx.sec_code).mean().to_numpy()
+    # resale is quoted against the face price of the seats that can be bought (not killed, held, operational or accessible)
+    buyable = (ed.occ == 0) & ~ctx.protected
+    face_mean = pd.Series(np.where(buyable, ed.face, np.nan)).groupby(ctx.sec_code).mean()         .fillna(pd.Series(ed.face).groupby(ctx.sec_code).mean()).to_numpy()
     rows = []
     for c, sec in enumerate(ctx.sections):
         if n_sold[c] < rs["min_sold"]:
@@ -306,12 +403,13 @@ def _resale(ed: EventData, cfg: dict, kind_sec: np.ndarray, mag_sec: np.ndarray)
 
 
 def clean_sellable(ed: EventData) -> int:
-    """Seats left for sale: not confirmed-killed, not accessible/companion, not pending-killed, not held."""
+    """Seats left for sale: not confirmed-killed, not accessible/companion, not pending-killed, not held, not operational."""
     o, p = ed.occ, ed.ctx.protected
-    return int(ed.ctx.n - (o == 1).sum() - p.sum() - (o == 2).sum() - ((o == 3) & ~p).sum())
+    return int(ed.ctx.n - (o == 1).sum() - p.sum() - (o == 2).sum() - ((o == 3) & ~p).sum() - ((o == 4) & ~p).sum())
 
 
-def gen_event(i: int, ev: dict, ctx: SeatCtx, cfg: dict, codes: set, pricing_rows: list) -> EventData:
+def gen_event(i: int, ev: dict, ctx: SeatCtx, cfg: dict, codes: set, pricing_rows: list, decoy_types: set = frozenset(),
+              decoy_rows: list | None = None) -> EventData:
     rng = np.random.default_rng([cfg["seed"], 1000 + i])
     ed = EventData(ev=ev, ctx=ctx, rng=rng)
     ed.occ = np.zeros(ctx.n, np.int8)
@@ -329,27 +427,88 @@ def gen_event(i: int, ev: dict, ctx: SeatCtx, cfg: dict, codes: set, pricing_row
     shock = np.where(kind_sec == 1, 1.5 + 0.08 * mag_sec, np.where(kind_sec == -1, -(1.0 + 0.06 * mag_sec), 0.0))
     _price_levels(ed, cfg)
     _kills(ed, cfg, force_pending="M6" in codes)
-    _holds(ed, cfg, force_ada_hold="M9" in codes)
+    _holds(ed, cfg, force_ada_hold=bool({"M9", "M11"} & codes))
+    _ops_seats(ed, cfg)
+    if decoy_types:
+        _decoys(ed, cfg, decoy_types, decoy_rows if decoy_rows is not None else [])
     ed.ticketer = _sales(ed, cfg, shock, kind_sec)
     ed.resale = _resale(ed, cfg, kind_sec, mag_sec)
     sellable = clean_sellable(ed)
     noise = cfg["deal_noise_pct"] / 100.0
     lp = ed.level_price
-    ed.deal = {"event_id": ev["event_id"], "deal_capacity": int(round(sellable * (1 + rng.uniform(-noise, noise)))),
+    if "within_tolerance" in decoy_types:
+        lo, hi = cfg["hard"]["within_tolerance_pct"]
+        pct = float(rng.uniform(lo, hi)) * (1 if rng.random() < 0.5 else -1)
+        ed.deal_noise = pct / 100.0
+        (decoy_rows if decoy_rows is not None else []).append({
+            "event_id": ev["event_id"], "decoy_type": "within_tolerance", "check_code": "M8", "section": "", "row": "", "seat": "",
+            "description": f"sellable count is {abs(pct):.1f}% off deal capacity, inside the tolerance"})
+    else:
+        ed.deal_noise = float(rng.uniform(-noise, noise))
+    ed.deal = {"event_id": ev["event_id"], "deal_capacity": int(round(sellable * (1 + ed.deal_noise))),
                "scale_levels": ed.levels, "min_price": min(lp.values()), "max_price": max(lp.values())}
     ed.clean_sellable = sellable
     return ed
 
 
 def assign_codes(cfg: dict, n_events: int) -> dict[int, set]:
-    """Which events get which manifest error codes: each code lands on max(per_code_min, pct of events) distinct events."""
+    """Which events get which manifest error codes: each code lands on max(per_code_min, pct of events) distinct events.
+    Hard mode also puts every code on at least one of the first `messy_ticketer_events` events (they have a messy client
+    copy), and gives a few events two errors on the same seat (M3 and M9)."""
     pm = cfg["planted_manifest"]
     rng = np.random.default_rng([cfg["seed"], 5])
     k = min(n_events, max(pm["per_code_min"], int(round(n_events * pm["per_code_pct"] / 100))))
     out: dict[int, set] = {}
-    for code in [f"M{j}" for j in range(1, 11)]:
-        for i in rng.choice(n_events, size=k, replace=False).tolist():
-            out.setdefault(int(i), set()).add(code)
+    messy_n = min(n_events, int(cfg.get("messy_ticketer_events", 0)))
+    for code in CODES:
+        pick = [int(x) for x in rng.choice(n_events, size=k, replace=False)]
+        if cfg.get("hard_mode") and messy_n and not any(x < messy_n for x in pick):
+            alt = int(rng.integers(messy_n))
+            pick[0] = alt if alt not in pick else pick[0]
+        for i in pick:
+            out.setdefault(i, set()).add(code)
+    for i in coupled_events(cfg, n_events):
+        out.setdefault(i, set()).update({"M3", "M9"})
+    return out
+
+
+def coupled_events(cfg: dict, n_events: int) -> set[int]:
+    """Hard mode: events with two errors (M3 and M9) on the same accessible seat."""
+    if not cfg.get("hard_mode"):
+        return set()
+    h = cfg["hard"]
+    rng = np.random.default_rng([cfg["seed"], 11])
+    k = min(n_events, max(h["decoy_min"], int(round(n_events * h["coupled_pct"] / 100))))
+    messy_n = min(n_events, int(cfg.get("messy_ticketer_events", 0)))
+    picks = {int(x) for x in rng.choice(n_events, size=k, replace=False)}
+    if messy_n and not any(x < messy_n for x in picks):
+        picks.add(int(rng.integers(messy_n)))
+    return picks
+
+
+def assign_decoys(cfg: dict, n_events: int, codes: dict) -> dict[int, set]:
+    """Which events get which decoy type (hard mode). A decoy avoids events that plant the code it could be mistaken for."""
+    if not cfg.get("hard_mode"):
+        return {}
+    h = cfg["hard"]
+    rng = np.random.default_rng([cfg["seed"], 6])
+    k = min(n_events, max(h["decoy_min"], int(round(n_events * h["decoy_pct"] / 100))))
+    clash = {"release_on_event_day": "M7", "within_tolerance": "M8", "pending_then_confirmed": "M6"}
+    out: dict[int, set] = {}
+    for t in ("release_on_event_day", "pending_then_confirmed", "within_tolerance", "same_seat_number"):
+        ok = [i for i in range(n_events) if clash.get(t) not in codes.get(i, set())]
+        for i in rng.choice(ok, size=min(k, len(ok)), replace=False).tolist():
+            out.setdefault(int(i), set()).add(t)
+    return out
+
+
+def aisle_decoys(ed: EventData, ctx: SeatCtx) -> list[dict]:
+    """A companion seat across an aisle from its accessible seat is valid when the configuration pairs the two."""
+    out = []
+    for j in np.flatnonzero(ctx.comp & ctx.paired):
+        out.append({"event_id": ed.ev["event_id"], "decoy_type": "aisle_pair", "check_code": "M4", "section": ctx.section[j],
+                    "row": ctx.row[j], "seat": int(ctx.seatno[j]),
+                    "description": "companion seat across an aisle from its accessible seat; the configuration marks them as a pair"})
     return out
 
 
@@ -362,12 +521,17 @@ def build_dataset(cfg: dict, ticketer_sink=None, keep_ticketer: bool = False, li
     if limit_events:
         events = events[:limit_events]
     codes = assign_codes(cfg, len(events))
-    pricing_rows, err_rows = [], []
+    coupled = coupled_events(cfg, len(events))
+    decoy_types = assign_decoys(cfg, len(events), codes)
+    pricing_rows, err_rows, decoy_rows = [], [], []
     kills, holds, deals, resales = [], [], [], []
     kept, tick_rows = {}, 0
     for i, ev in enumerate(events):
-        ed = gen_event(i, ev, ctxs[ev["configuration_id"]], cfg, codes.get(i, set()), pricing_rows)
+        ed = gen_event(i, ev, ctxs[ev["configuration_id"]], cfg, codes.get(i, set()), pricing_rows,
+                       decoy_types.get(i, set()), decoy_rows)
+        ed.coupled = i in coupled
         err_rows += plant_errors(ed, cfg, sorted(codes.get(i, set()), key=lambda c: int(c[1:])), i)
+        decoy_rows += aisle_decoys(ed, ctxs[ev["configuration_id"]]) if cfg.get("hard_mode") else []
         kills += ed.kills
         holds += ed.holds
         deals.append(ed.deal)
@@ -387,9 +551,11 @@ def build_dataset(cfg: dict, ticketer_sink=None, keep_ticketer: bool = False, li
         "resale_snapshots": pd.concat(resales, ignore_index=True),
     }
     errors = pd.DataFrame(err_rows, columns=ERROR_COLS)
+    decoys = pd.DataFrame(decoy_rows, columns=DECOY_COLS)
     pricing = pd.DataFrame(pricing_rows, columns=PRICING_COLS)
     stats = {"rows": {**{k: len(v) for k, v in tables.items()}, "ticketer_export": tick_rows},
              "events_by_category": tables["events"]["category"].value_counts().to_dict(),
              "manifest_errors_by_code": errors["check_code"].value_counts().to_dict(),
+             "decoys_by_type": decoys["decoy_type"].value_counts().to_dict(),
              "pricing_pairs": len(pricing)}
-    return Dataset(tables, pricing, errors, maps, cfg, kept, stats)
+    return Dataset(tables, pricing, errors, decoys, maps, cfg, kept, stats)

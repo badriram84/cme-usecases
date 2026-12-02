@@ -53,7 +53,7 @@ def run(spark, catalog: str, schema: str, as_of: date, user: str | None = None, 
     events = q(f"SELECT event_id, venue_id, configuration_id, category, event_date, on_sale_date, state FROM {fq}.silver_events")
     seats = q(f"SELECT venue_id, configuration_id, section, `row`, seat_number, seat_id, CAST(x AS DOUBLE) AS x, "
               f"CAST(y AS DOUBLE) AS y, is_accessible, is_companion, CAST(view_score AS DOUBLE) AS view_score, "
-              f"CAST(distance_score AS DOUBLE) AS distance_score FROM {fq}.silver_seats")
+              f"CAST(distance_score AS DOUBLE) AS distance_score, aisle_pair_seat_id FROM {fq}.silver_seats")
     kills = q(f"SELECT event_id, section, `row`, seat_from, seat_to, reason, status FROM {fq}.silver_kill_sheet")
     holds = q(f"SELECT event_id, party, section, `row`, seat_from, seat_to, release_date, accessible_flag FROM {fq}.silver_holds")
     deals = {r["event_id"]: r for r in q(f"SELECT event_id, deal_capacity, scale_levels, CAST(min_price AS DOUBLE) AS min_price, "

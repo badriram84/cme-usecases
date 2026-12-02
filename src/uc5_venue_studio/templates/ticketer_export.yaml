@@ -2,7 +2,7 @@ name: ticketer_export
 columns:
   - {name: event_id, type: string, required: true, description: Event identifier, example: "EVT-1001"}
   - {name: seat_id, type: string, required: true, description: Seat key (matches seats.seat_id), example: "VEN-01-101-C-12"}
-  - {name: status, type: string, required: true, allowed: [available, sold, held, killed], description: Seat state in the ticketing system, example: "sold"}
+  - {name: status, type: string, required: true, allowed: [available, sold, held, killed, ops], description: "Seat state in the ticketing system (ops = reserved for medical, security or spotters)", example: "sold"}
   - {name: price_level, type: int, description: Price level (scale) the seat is priced at, example: "3"}
   - {name: face_price, type: decimal, precision: 18, scale: 2, description: Face price of the seat, example: "85.00"}
   - {name: sold_price, type: decimal, precision: 18, scale: 2, description: Price the ticket sold at (blank if unsold), example: "85.00"}

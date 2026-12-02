@@ -12,7 +12,8 @@ INSERT OVERWRITE ${catalog}.${schema}.silver_seats
 SELECT venue_id, configuration_id, section, `row`, seat_number, seat_id,
        CAST(x AS DECIMAL(18,4)), CAST(y AS DECIMAL(18,4)), is_accessible, is_companion,
        CAST(view_score AS DECIMAL(9,4)), CAST(distance_score AS DECIMAL(9,4)),
-       '${source_dir}/seats.csv' AS _source_file, current_timestamp() AS _ingested_at
+       '${source_dir}/seats.csv' AS _source_file, current_timestamp() AS _ingested_at,
+       aisle_pair_seat_id
 FROM stg_seats;
 
 INSERT OVERWRITE ${catalog}.${schema}.silver_deal_sheet
@@ -39,3 +40,8 @@ FROM stg_truth_manifest_errors;
 INSERT OVERWRITE ${catalog}.${schema}.truth_pricing_planted
 SELECT event_id, section, planted, CAST(magnitude_pct AS DECIMAL(9,6))
 FROM stg_truth_pricing;
+
+INSERT OVERWRITE ${catalog}.${schema}.truth_decoys
+SELECT event_id, decoy_type, check_code, COALESCE(section, '') AS section, COALESCE(`row`, '') AS `row`,
+       COALESCE(seat, '') AS seat, description
+FROM stg_truth_decoys;

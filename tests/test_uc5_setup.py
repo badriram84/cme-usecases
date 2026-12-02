@@ -14,7 +14,7 @@ DDL_DIR = ROOT / "sql" / "uc5" / "ddl"
 
 EXPECTED = {
     "seats": ["venue_id", "configuration_id", "section", "row", "seat_number", "seat_id", "x", "y",
-              "is_accessible", "is_companion", "view_score", "distance_score"],
+              "is_accessible", "is_companion", "view_score", "distance_score", "aisle_pair_seat_id"],
     "ticketer_export": ["event_id", "seat_id", "status", "price_level", "face_price", "sold_price",
                         "sold_at", "channel", "is_accessible", "is_companion"],
     "kill_sheet": ["event_id", "section", "row", "seat_from", "seat_to", "reason", "status"],
@@ -69,7 +69,7 @@ def add_columns(tables: dict, text: str) -> None:
     """Apply `ALTER TABLE c.s.<t> ADD COLUMNS (...)` statements: new columns land after the existing ones."""
     for stmt in split_statements(render_sql(text, {"catalog": "c", "schema": "s"})):
         m = re.match(r"ALTER TABLE c\.s\.(\w+) ADD COLUMNS \((.*)\)\s*$", stmt, re.S)
-        if not m:
+        if not m or m.group(1) not in tables:
             continue
         for part in re.split(r",\s*(?=`)", m.group(2)):
             name, rest = part.strip().split(None, 1)
@@ -80,6 +80,7 @@ def add_columns(tables: dict, text: str) -> None:
 def silver():
     tables = parse_ddl((DDL_DIR / "10_silver.sql").read_text(encoding="utf-8"))
     add_columns(tables, (DDL_DIR / "40_silver_flags.sql").read_text(encoding="utf-8"))
+    add_columns(tables, (DDL_DIR / "70_hard_mode_and_forecast.sql").read_text(encoding="utf-8"))
     return tables
 
 
@@ -100,7 +101,7 @@ def test_templates_load_and_match_spec():
 def test_template_allowed_values():
     allowed = {(n, c.name): c.allowed for n in EXPECTED for c in load_template(TPL_DIR / f"{n}.yaml").columns
                if c.allowed}
-    assert allowed[("ticketer_export", "status")] == ["available", "sold", "held", "killed"]
+    assert allowed[("ticketer_export", "status")] == ["available", "sold", "held", "killed", "ops"]
     assert allowed[("ticketer_export", "channel")] == ["primary", "season", "group"]
     assert allowed[("kill_sheet", "reason")] == ["camera", "stage", "sound", "sightline", "other"]
     assert allowed[("kill_sheet", "status")] == ["confirmed", "pending"]
@@ -114,7 +115,7 @@ def test_template_matches_silver_ddl(name, silver):
     table = silver[f"silver_{name}"]
     added = [c for c in t.names if c not in list(table)[:len(t.names)]]   # columns added later by ALTER sit after the lineage columns
     assert list(table) == [c for c in t.names if c not in added] + ["_source_file", "_ingested_at"] + added
-    assert added == {"ticketer_export": ["is_accessible", "is_companion"], "holds": ["accessible_flag"]}.get(name, [])
+    assert added == {"ticketer_export": ["is_accessible", "is_companion"], "holds": ["accessible_flag"], "seats": ["aisle_pair_seat_id"]}.get(name, [])
     for c in t.columns:
         assert table[c.name].startswith(COMPAT[c.type]), (name, c.name, table[c.name])
         if c.type == "decimal":
@@ -154,7 +155,7 @@ def test_no_floating_point_and_no_drop_table(silver, gold):
 def test_configs_load():
     g = load_guardrails()
     assert g == {"max_step_pct": 10, "max_daily_pct": 10, "renewal_cap_pct": 5, "accessible_parity": True,
-                 "human_approval": True, "allow_decrease": True}
+                 "human_approval": True, "allow_decrease": True, "fee_pct": 12, "max_levels": 6}
     j = {r["state"]: r for r in load_jurisdictions()}
     assert j["NC"]["resale_markup_cap_pct"] == 20 and j["NC"]["fee_cap_pct"] == 10
     assert j["ME"]["resale_markup_cap_pct"] == 10
@@ -203,7 +204,7 @@ def test_setup_job_with_fake_spark():
     sp = Fake()
     assert setup.run(sp, "workspace", "cme_uc5") == ["silver_seats"]
     sqls = [x[1] for x in sp.log if x[0] == "sql"]
-    assert len([s for s in sqls if s.startswith("CREATE TABLE") and "_ddl_applied" not in s]) == 15
+    assert len([s for s in sqls if s.startswith("CREATE TABLE") and "_ddl_applied" not in s]) == 21
     assert any("ADD CONSTRAINT" in s for s in sqls) and any(s.startswith("INSERT OVERWRITE") for s in sqls)
     assert ("view", "stg_jurisdictions", 5) in sp.log
     assert not any("${" in s for s in sqls) and all("workspace.cme_uc5." in s for s in sqls if s.startswith("CREATE"))

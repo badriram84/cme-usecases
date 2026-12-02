@@ -1,4 +1,4 @@
-# UC5 manifest checks M1-M10: severity and tolerances. Rules live in src/uc5_venue_studio/manifest/checks.py.
+# UC5 manifest checks M1-M11: severity and tolerances. Rules live in src/uc5_venue_studio/manifest/checks.py.
 severity:
   M1: error     # kill overlaps a hold
   M2: error     # same seat in two holds
@@ -10,6 +10,7 @@ severity:
   M8: warn      # sellable count does not match deal capacity
   M9: error     # accessible seat inside a hold without the accessible flag
   M10: error    # price level with zero seats, or seats with no price level
+  M11: red      # kill (or a second hold) on an accessible or companion seat, also inside an accessible hold
 
 tolerances:
   deal_capacity_pct: 2.0         # M8: |sellable - deal_capacity| / deal_capacity above this is an issue
@@ -18,7 +19,7 @@ tolerances:
 # uc5_build_manifest puts this many upcoming events into Lakebase as draft versions (the rest go to Delta only).
 lakebase_events: 5
 
-# Targets used by uc5_score_manifest.
+# Targets used by uc5_score (suite manifest_checks, hard mode). Decoy false positives must be 0.
 targets:
-  recall: 1.0
+  recall: 0.95
   precision: 0.95

@@ -12,7 +12,7 @@ import yaml
 from core.sqlrun import load_statements
 from uc5_venue_studio.gen.model import TABLES, load_gen_config
 from uc5_venue_studio.gen.writer import SMALL_TABLES, generate, ingest_table
-from uc5_venue_studio.jobs import build_manifest, score_manifest
+from uc5_venue_studio.jobs import build_manifest, score as score_job
 from uc5_venue_studio.manifest import ops as ops_mod
 from uc5_venue_studio.manifest.checks import CODES, check_event, load_check_config, run_checks
 from uc5_venue_studio.manifest.inputs import inputs_from_dataset, score_issues
@@ -79,7 +79,8 @@ def test_seat_maps_accessible_share_and_companions(written):
         for (sec, row), g in by_row.items():
             accs, comps = g[g["is_accessible"]]["seat_number"].tolist(), g[g["is_companion"]]["seat_number"].tolist()
             assert len(accs) <= 1 and len(comps) <= 3 * len(accs)
-            assert all(min(abs(c - a) for a in accs) <= 3 for c in comps)   # next to its accessible seat
+            paired = set(g[g["aisle_pair_seat_id"].notna()]["seat_number"])      # hard mode: companion across an aisle
+            assert all(min(abs(c - a) for a in accs) <= 3 or c in paired for c in comps)   # next to its accessible seat
             n_comp += len(comps)
         assert n_comp >= df["is_accessible"].sum()                           # at least one companion each
         assert df.loc[df["is_accessible"], "section"].nunique() >= 0.8 * df["section"].nunique()   # spread over sections
@@ -301,8 +302,11 @@ def test_m8_rejects_when_the_edit_pushes_sellable_out_of_tolerance(store_and_v1)
         if taken > need:
             break
     r = apply_ops(store, v1.version_id, rows)
-    assert r.applied >= 1 and any(x["codes"] == ["M8"] for x in r.rejected)
-    sellable = waterfall(r.version.state)["sellable"]
+    # all-or-nothing: the ops that fit are NOT saved when a later one breaks M8
+    assert r.version is None and r.applied == 0 and any(x["codes"] == ["M8"] for x in r.rejected)
+    assert len(store.versions(v1.event_id)) == 1
+    fits = apply_ops(store, v1.version_id, rows[:1])
+    sellable = waterfall(fits.version.state)["sellable"]
     assert abs(sellable - v1.state.deal_capacity) * 100 / v1.state.deal_capacity <= CFG["tolerances"]["deal_capacity_pct"] + 1e-9
 
 
@@ -374,7 +378,7 @@ def test_load_sql_renders_and_has_no_hardcoded_names():
 def test_jobs_are_in_the_bundle_and_pass_gen_scale():
     res = (ROOT / "resources/uc5_jobs.yml").read_text(encoding="utf-8").replace("\r\n", "\n")
     spec = yaml.safe_load(res)["resources"]["jobs"]
-    assert {"uc5_generate", "uc5_build_manifest", "uc5_score_manifest"} <= set(spec)
+    assert {"uc5_generate", "uc5_build_manifest", "uc5_forecast", "uc5_price", "uc5_allot", "uc5_score"} <= set(spec)
     params = spec["uc5_generate"]["tasks"][0]["spark_python_task"]["parameters"]
     assert params[params.index("--scale") + 1] == "${var.gen_scale}"
     assert "psycopg[binary]" in "".join(spec["uc5_build_manifest"]["environments"][0]["spec"]["dependencies"])
@@ -389,15 +393,17 @@ def test_upcoming_picks_the_next_events_by_date():
 
 
 def test_score_rows_and_targets():
-    per = pd.DataFrame([{"code": "M1", "planted": 2, "found": 2, "matched": 2, "recall": 1.0, "precision": 1.0,
-                         "planted_amount": 0, "found_amount": 0},
-                        {"code": "M2", "planted": 2, "found": 5, "matched": 2, "recall": 1.0, "precision": 0.4,
-                         "planted_amount": 0, "found_amount": 0}])
-    overall = {"code": "ALL", "planted": 4, "found": 7, "matched": 4, "recall": 1.0, "precision": 4 / 7}
-    rows = score_manifest.result_rows(per, overall, 10, 10, CFG["targets"])
-    assert [r[1] for r in rows] == ["M1", "M2", "ALL", "RECONCILE"]
-    assert [r[-1] for r in rows] == [True, False, False, True]
-    assert score_manifest.result_rows(per, overall, 10, 9, CFG["targets"])[-1][-1] is False
+    truth = pd.DataFrame({"event_id": ["E1", "E1", "E2"], "check_code": ["M1", "M2", "M1"], "section": ["101", "101", "102"],
+                          "row": ["A", "B", "A"]})
+    found = pd.DataFrame({"event_id": ["E1", "E1", "E1", "E2"], "check_code": ["M1", "M2", "M2", "M1"],
+                          "section": ["101", "101", "103", "102"], "row": ["A", "B", "C", "A"]})
+    decoys = pd.DataFrame({"event_id": ["E1"], "decoy_type": ["same_seat_number"], "check_code": ["M2"], "section": ["103"], "row": ["C"]})
+    rows = {r[1]: r for r in score_job.manifest_rows(found, truth, decoys, CFG["targets"])}
+    assert rows["M1"][-3] is True and rows["M2"][-3] is False        # M2 has a finding on a decoy: precision 0.5
+    assert rows["DECOY_FP"][3] == 1 and rows["DECOY_FP"][7] is False and rows["DECOY:same_seat_number"][3] == 1
+    clean = score_job.manifest_rows(found[found["section"] != "103"], truth, decoys, CFG["targets"])
+    assert {r[1]: r for r in clean}["DECOY_FP"][7] is True and {r[1]: r for r in clean}["ALL"][7] is True
+    assert score_job.waterfall_row(10, 10)[7] is True and score_job.waterfall_row(10, 9)[7] is False
 
 
 def test_build_job_with_fake_spark(written):

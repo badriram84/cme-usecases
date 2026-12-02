@@ -43,6 +43,7 @@ tables:
       is_companion: Companion
       view_score: View
       distance_score: Dist
+      aisle_pair_seat_id: Aisle Pair
     format_columns:
       x: '{:.4f}'
       y: '{:.4f}'
@@ -166,6 +167,7 @@ tables:
         sold: Sold
         held: On Hold
         killed: Killed
+        ops: Ops Reserve
       channel:
         primary: Box Office
         season: Season Tix

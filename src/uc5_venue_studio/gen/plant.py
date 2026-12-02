@@ -16,7 +16,7 @@ def _t(ed, code, section="", row="", seat="", desc=""):
 
 
 def _plain_holds(ed):
-    return [h for h in ed.holds if not h["accessible_flag"]]
+    return [h for h in ed.holds if not h["accessible_flag"] and not h.get("_decoy")]
 
 
 def m1(ed, rng):
@@ -39,6 +39,14 @@ def m2(ed, rng):
 def m3(ed, rng):
     ctx, lp = ed.ctx, ed.level_price
     cand = [i for i in np.flatnonzero(ctx.acc) if lp[int(ed.level[i])] < lp[1]]
+    if getattr(ed, "coupled", False):     # hard mode: M3 and M9 on the same seat (an accessible seat inside an accessible hold)
+        flagged = [h for h in ed.holds if h["accessible_flag"]]
+        inside = [(i, h) for h in flagged for i in cand
+                  if ctx.section[i] == h["section"] and ctx.row[i] == h["row"] and h["seat_from"] <= ctx.seatno[i] <= h["seat_to"]]
+        if inside:
+            i, ed.coupled_hold = inside[int(rng.integers(len(inside)))]
+            ed.coupled_seat = int(i)
+            cand = [i]
     i = int(cand[int(rng.integers(len(cand)))])
     ed.ticketer.loc[i, ["price_level", "face_price"]] = [1, lp[1]]
     return [_t(ed, "M3", ctx.section[i], ctx.row[i], int(ctx.seatno[i]), f"accessible seat priced at level 1 (${lp[1]:.0f}), above the cheapest level in its section")]
@@ -46,7 +54,7 @@ def m3(ed, rng):
 
 def m4(ed, rng):
     ctx = ed.ctx
-    comps = np.flatnonzero(ctx.comp)
+    comps = np.flatnonzero(ctx.comp & ~ctx.paired)
     c = int(comps[int(rng.integers(len(comps)))])
     g = ctx.rg[c]
     accs = ctx.seatno[(ctx.rg == g) & ctx.acc]
@@ -77,7 +85,7 @@ def m5(ed, rng):
 
 def m6(ed, rng):
     ctx = ed.ctx
-    pend = [k for k in ed.kills if k["status"] == "pending"]
+    pend = [k for k in ed.kills if k["status"] == "pending" and not k.get("_decoy")]
     k = pend[int(rng.integers(len(pend)))]
     i0, i1 = ctx.idx(k["section"], k["row"], k["seat_from"]), ctx.idx(k["section"], k["row"], k["seat_to"])
     ed.ticketer.loc[i0:i1, "status"] = "available"
@@ -99,9 +107,11 @@ def m8(ed, rng, cfg):
 
 def m9(ed, rng):
     cand = [h for h in ed.holds if h["accessible_flag"]]
-    h = cand[int(rng.integers(len(cand)))]
+    h = getattr(ed, "coupled_hold", None) or cand[int(rng.integers(len(cand)))]
     h["accessible_flag"] = False
-    return [_t(ed, "M9", h["section"], h["row"], h["seat_from"], "hold covers accessible seats but the accessible flag is off")]
+    seat = getattr(ed, "coupled_seat", None)
+    seat = h["seat_from"] if seat is None else int(ed.ctx.seatno[seat])
+    return [_t(ed, "M9", h["section"], h["row"], seat, "hold covers accessible seats but the accessible flag is off")]
 
 
 def m10(ed, rng):
@@ -115,6 +125,27 @@ def m10(ed, rng):
     ed.ticketer.loc[s0:s0 + 2, "price_level"] = np.nan
     ed.ticketer.loc[s0:s0 + 2, "face_price"] = np.nan
     return [_t(ed, "M10", ctx.section[s0], ctx.row[s0], 1, "three seats have no price level")]
+
+
+def m11(ed, rng):
+    """A kill on an accessible seat: inside an accessible hold (then it also overlaps the hold: M1) or on a free one."""
+    ctx = ed.ctx
+    inside = [h for h in ed.holds if h["accessible_flag"] and not h.get("_decoy")]
+    free = [int(i) for i in np.flatnonzero(ctx.acc) if ed.occ[i] != 3]
+    if inside and (not free or rng.random() < 0.5):
+        h = inside[int(rng.integers(len(inside)))]
+        i = next(ctx.idx(h["section"], h["row"], n) for n in range(h["seat_from"], h["seat_to"] + 1)
+                 if ctx.acc[ctx.idx(h["section"], h["row"], n)])
+        k = {"event_id": ed.ev["event_id"], "section": ctx.section[i], "row": ctx.row[i], "seat_from": int(ctx.seatno[i]),
+             "seat_to": int(ctx.seatno[i]), "reason": "other", "status": "confirmed"}
+        ed.kills.append(k)
+        return [_t(ed, "M11", k["section"], k["row"], k["seat_from"], "kill on an accessible seat inside an accessible hold"),
+                _t(ed, "M1", k["section"], k["row"], k["seat_from"], "that kill also overlaps the accessible hold")]
+    i = free[int(rng.integers(len(free)))]
+    k = {"event_id": ed.ev["event_id"], "section": ctx.section[i], "row": ctx.row[i], "seat_from": int(ctx.seatno[i]),
+         "seat_to": int(ctx.seatno[i]), "reason": "other", "status": "confirmed"}
+    ed.kills.append(k)
+    return [_t(ed, "M11", k["section"], k["row"], k["seat_from"], "kill on an accessible seat")]
 
 
 def plant_errors(ed, cfg, codes: list, i: int) -> list[dict]:

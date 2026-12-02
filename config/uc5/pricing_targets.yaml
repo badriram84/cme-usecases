@@ -1,0 +1,3 @@
+# Targets for the pricing suite in uc5_score: planted over-priced sections should get a decrease, under-priced an increase.
+recall: 0.85
+precision: 0.80

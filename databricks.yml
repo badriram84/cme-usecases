@@ -26,6 +26,12 @@ variables:
   gen_scale:
     description: "Synthetic data size for uc1_generate and uc5_generate: full or small (10%)"
     default: full
+  uc5_as_of_date:
+    description: "UC5 'today' for picking the next 5 events for Lakebase drafts: today or YYYY-MM-DD (pin a date to keep the demo stable)"
+    default: today
+  hard_mode:
+    description: "UC5 synthetic data with decoys and messiness: true, false, or config (the flag in config/uc5/gen.yaml)"
+    default: "true"
   llm_small:
     description: Small LLM serving endpoint
     default: databricks-gpt-oss-20b

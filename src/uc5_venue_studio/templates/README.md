@@ -13,11 +13,12 @@ Source: the venue's seat map. One row per physical seat in one seating configura
 - `x`, `y` - position on the venue map.
 - `is_accessible`, `is_companion` - accessible seats and the companion seats next to them.
 - `view_score`, `distance_score` - how good the view is and how close the seat is (higher is better).
+- `aisle_pair_seat_id` - the seat this one is paired with across an aisle (an accessible seat and its companion); blank when not paired. Check M4 accepts a companion that sits across an aisle from its accessible seat when the configuration marks them as a pair.
 
 ## ticketer_export
 Source: the ticketing system. One row per seat per event.
 - `event_id`, `seat_id` - the event and the seat.
-- `status` - `available`, `sold`, `held` or `killed`.
+- `status` - `available`, `sold`, `held`, `killed` or `ops` (reserved for medical, security and spotter staff).
 - `price_level`, `face_price` - the price level and face price of the seat.
 - `sold_price`, `sold_at` - what it sold for and when (blank if unsold).
 - `channel` - `primary`, `season` or `group`.

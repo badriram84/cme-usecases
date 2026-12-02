@@ -12,3 +12,4 @@ columns:
   - {name: is_companion, type: bool, description: True for a companion seat next to an accessible seat, example: "false"}
   - {name: view_score, type: decimal, precision: 9, scale: 4, description: Quality of the view (higher is better), example: "0.8125"}
   - {name: distance_score, type: decimal, precision: 9, scale: 4, description: Closeness to the stage or court (higher is closer), example: "0.7040"}
+  - {name: aisle_pair_seat_id, type: string, description: "Seat the configuration pairs this one with across an aisle (an accessible seat and its companion); blank when not paired", example: "VEN-01-ES-105-C-18"}

@@ -102,6 +102,37 @@ def _accessible(cfg: dict, df: pd.DataFrame, rng) -> None:
             q -= 1
 
 
+def _aisle_pairs(cfg: dict, df: pd.DataFrame, rng) -> list[tuple[int, int]]:
+    """Hard mode: move one companion of a few accessible seats across an aisle. The configuration marks the two seats
+    (accessible, companion) as a pair, so a companion far from its accessible seat is valid. Returns (accessible_idx, companion_idx)."""
+    h = cfg["hard"]
+    lo, hi = h["aisle_gap"]
+    out, used_rows = [], set()
+    accs = df.index[df["is_accessible"]].to_numpy()
+    for a in rng.permutation(accs):
+        if len(out) >= h["aisle_pairs_per_config"]:
+            break
+        r = df.loc[a]
+        key = (r["section"], r["row"])
+        if key in used_rows:
+            continue
+        in_row = df[(df["section"] == r["section"]) & (df["row"] == r["row"])]
+        comps = in_row.index[in_row["is_companion"]].to_numpy()
+        if not len(comps):
+            continue
+        step = 1 if r["seat_number"] == 1 else -1
+        gap = int(rng.integers(lo, hi + 1))
+        target = int(r["seat_number"]) + step * gap
+        cand = in_row.index[(in_row["seat_number"] == target) & ~in_row["is_accessible"] & ~in_row["is_companion"]].to_numpy()
+        if not len(cand):
+            continue
+        df.loc[comps[-1], "is_companion"] = False      # the companion that moves
+        df.loc[cand[0], "is_companion"] = True
+        out.append((int(a), int(cand[0])))
+        used_rows.add(key)
+    return out
+
+
 def build_seat_maps(cfg: dict) -> dict[str, pd.DataFrame]:
     """{configuration_id: seats frame in the `seats` template column order}."""
     out = {}
@@ -120,8 +151,13 @@ def build_seat_maps(cfg: dict) -> dict[str, pd.DataFrame]:
         df["view_score"], df["distance_score"], df["blocked"] = np.round(view, 4), np.round(dist, 4), blocked
         df["x"], df["y"] = df["x"].round(4), df["y"].round(4)
         _accessible(cfg, df, np.random.default_rng([cfg["seed"], 7, ci]))
+        pairs = _aisle_pairs(cfg, df, np.random.default_rng([cfg["seed"], 8, ci])) if cfg.get("hard_mode") else []
         df["venue_id"], df["configuration_id"] = venue, cid
         df["seat_id"] = [f"{venue}-{c['short']}-{s}-{r}-{n}" for s, r, n in zip(df["section"], df["row"], df["seat_number"])]
+        df["aisle_pair_seat_id"] = None
+        for a, j in pairs:
+            df.loc[a, "aisle_pair_seat_id"], df.loc[j, "aisle_pair_seat_id"] = df.loc[j, "seat_id"], df.loc[a, "seat_id"]
         out[cid] = df[["venue_id", "configuration_id", "section", "row", "seat_number", "seat_id", "x", "y",
-                       "is_accessible", "is_companion", "view_score", "distance_score", "blocked"]].reset_index(drop=True)
+                       "is_accessible", "is_companion", "view_score", "distance_score", "aisle_pair_seat_id",
+                       "blocked"]].reset_index(drop=True)
     return out

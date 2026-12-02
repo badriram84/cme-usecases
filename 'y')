@@ -1,0 +1,11 @@
+{
+  "statement_id": "01f1ee3a-7ecb-17ef-8eb4-1a463bd4979b",
+  "status": {
+    "state": "FAILED",
+    "error": {
+      "error_code": "BAD_REQUEST",
+      "message": "\n[PARSE_SYNTAX_ERROR] Syntax error at or near ','. SQLSTATE: 42601 (line 1, pos 136)\n\n== SQL ==\nSELECT * FROM ai_forecast(TABLE(SELECT explode(sequence(DATE'2026-01-01', DATE'2026-03-31', INTERVAL 1 DAY)) AS ds, 5.0 AS y), horizon =, time_col =, value_col = LIMIT 3\n----------------------------------------------------------------------------------------------------------------------------------------^^^\n"
+    },
+    "sql_state": "42601"
+  }
+}

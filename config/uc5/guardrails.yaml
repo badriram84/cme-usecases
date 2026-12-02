@@ -5,3 +5,5 @@ renewal_cap_pct: 5      # largest increase for season-ticket renewals
 accessible_parity: true # accessible seats priced the same as the best comparable seats
 human_approval: true    # every recommendation needs a person's approval
 allow_decrease: true    # recommendations may lower a price
+fee_pct: 12             # service fee added on top of the face price for the all-in price (capped by the jurisdiction's fee cap)
+max_levels: 6           # most price levels one event may have after a recommendation (closest levels are merged)
