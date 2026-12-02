@@ -38,3 +38,6 @@ recoverability:
   - {below_days: 60, factor: 0.7}
   - {below_days: 90, factor: 0.4}
   - {factor: 0.1}
+
+# Units of difference treated as rounding (a month's pro-rated booked units are fractional, delivered units are whole).
+rounding_tolerance_units: 1
