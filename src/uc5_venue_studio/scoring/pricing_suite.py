@@ -78,7 +78,7 @@ def oracle_rows(signals: pd.DataFrame, oracle: pd.DataFrame, targets: dict, excl
     signals: event_id, section, direction, score, raw_change_pct (all sections). oracle: event_id, section_id, gap_pct, gap_source."""
     mat_pct, n_top = float(targets["material_gap_pct"]), int(targets.get("precision_at", 200))
     o, n_o_out = _drop_pairs(oracle.rename(columns={"section_id": "section"}), excluded or set())
-    sig, _ = _drop_pairs(signals, excluded or set())
+    sig, _ = _drop_pairs(signals[[c for c in ("event_id", "section", "direction", "score", "raw_change_pct") if c in signals.columns]], excluded or set())
     o = o.assign(material=o["gap_pct"].abs() >= mat_pct, expected=np.where(o["gap_pct"] < 0, "decrease", "increase"))
     st = (stakes[["event_id", "section", "avg_face", "unsold"]] if stakes is not None
           else pd.DataFrame(columns=["event_id", "section", "avg_face", "unsold"]))
