@@ -11,8 +11,8 @@ WITH inv AS (
   FROM m_invoice_lines GROUP BY invoice_id
 ),
 paid AS (
-  SELECT remittance_invoice_id AS invoice_id, SUM(amount) AS paid, COUNT(*) AS n_payments
-  FROM ${catalog}.${schema}.silver_payments GROUP BY remittance_invoice_id
+  SELECT invoice_id, SUM(paid_cash) AS paid, COUNT(*) AS n_payments, MAX(payment_date) AS last_pay
+  FROM m_pay_inv GROUP BY invoice_id
 ),
 anchor AS (
   SELECT invoice_id, matched_order_line_id,

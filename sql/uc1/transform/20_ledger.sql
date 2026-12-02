@@ -14,26 +14,39 @@ SELECT o.order_line_id, m.ms,
 FROM ${catalog}.${schema}.silver_orders o
 LATERAL VIEW explode(sequence(trunc(o.start_date, 'MM'), trunc(o.end_date, 'MM'), INTERVAL 1 MONTH)) m AS ms;
 
+-- Source hygiene. A 1P file sent twice carries identical rows: each placement-day counts once. A re-sent 3P file carries a higher
+-- file_version: only the latest version of a vendor day counts.
+CREATE OR REPLACE TEMP VIEW l_d1p AS
+SELECT DISTINCT ad_server_line_id, `date`, placement_id, impressions, clicks FROM ${catalog}.${schema}.silver_delivery_1p;
+
+CREATE OR REPLACE TEMP VIEW l_d3p AS
+SELECT * EXCEPT (mv) FROM (
+  SELECT *, MAX(COALESCE(file_version, 1)) OVER (PARTITION BY ad_server_line_id, `date`, vendor) AS mv
+  FROM ${catalog}.${schema}.silver_verification_3p)
+WHERE COALESCE(file_version, 1) = mv;
+
 -- First party: placements are summed to line-day first, then to the month.
 CREATE OR REPLACE TEMP VIEW l_1p_month AS
 SELECT ad_server_line_id, trunc(`date`, 'MM') AS ms, SUM(day_imps) AS served_units, MAX(`date`) AS last_date
 FROM (SELECT ad_server_line_id, `date`, SUM(impressions) AS day_imps
-      FROM ${catalog}.${schema}.silver_delivery_1p GROUP BY ad_server_line_id, `date`)
+      FROM l_d1p GROUP BY ad_server_line_id, `date`)
 GROUP BY ad_server_line_id, trunc(`date`, 'MM');
 
 CREATE OR REPLACE TEMP VIEW l_3p_month AS
 SELECT ad_server_line_id, trunc(`date`, 'MM') AS ms,
        SUM(measured_impressions) AS measured_units, SUM(COALESCE(ivt_impressions, 0)) AS ivt_units
-FROM ${catalog}.${schema}.silver_verification_3p
+FROM l_d3p
 GROUP BY ad_server_line_id, trunc(`date`, 'MM');
 
 -- Linear: served spots are aired + makegood (preempted spots did not run); off-daypart counts aired spots only.
 CREATE OR REPLACE TEMP VIEW l_spot_month AS
 SELECT order_line_id, trunc(CAST(air_datetime AS DATE), 'MM') AS ms,
        SUM(CASE WHEN status IN ('aired', 'makegood') THEN 1 ELSE 0 END) AS served_units,
-       SUM(CASE WHEN status = 'aired' AND daypart_aired <> daypart_booked THEN 1 ELSE 0 END) AS off_daypart_spots,
+       SUM(CASE WHEN status = 'aired' AND daypart_aired <> daypart_booked AND NOT EXISTS (
+             SELECT 1 FROM ${catalog}.${schema}.silver_makegoods mg WHERE mg.order_line_id = a.order_line_id AND mg.approval_type IS NOT NULL
+               AND mg.approved_daypart = a.daypart_aired) THEN 1 ELSE 0 END) AS off_daypart_spots,
        MAX(CAST(air_datetime AS DATE)) AS last_date
-FROM ${catalog}.${schema}.silver_as_run
+FROM ${catalog}.${schema}.silver_as_run a
 GROUP BY order_line_id, trunc(CAST(air_datetime AS DATE), 'MM');
 
 -- Matched invoice lines per line-month. Usage lines have billed_units; a cancellation fee line has none.
@@ -62,7 +75,8 @@ CREATE OR REPLACE TEMP VIEW l_amend AS
 SELECT order_line_id, ms,
        max(CASE WHEN field = 'billing_basis' THEN new_value END) AS basis,
        CAST(max(CASE WHEN field = 'rate' THEN new_value END) AS DECIMAL(18,6)) AS gross_rate,
-       CAST(max(CASE WHEN field = 'commission' THEN new_value END) AS DECIMAL(9,6)) AS comm
+       CAST(max(CASE WHEN field = 'commission' THEN new_value END) AS DECIMAL(9,6)) AS comm,
+       CAST(max(CASE WHEN field = 'booked_units' THEN new_value END) AS DECIMAL(18,4)) AS booked_total
 FROM l_amend_latest GROUP BY order_line_id, ms;
 
 -- Credit memos still standing: not themselves a reversal (re-bill) and not reversed by a later entry.
@@ -93,9 +107,9 @@ SELECT a.ad_server_line_id, trunc(a.`date`, 'MM') AS ms,
        SUM(CASE WHEN o.d IS NULL THEN a.p3 END) AS measured_ex_outage,
        SUM(CASE WHEN o.d IS NOT NULL THEN 1 ELSE 0 END) AS outage_days
 FROM (SELECT d1.ad_server_line_id, d1.`date`, d1.p1, v.measured_impressions AS p3, v.vendor
-      FROM (SELECT ad_server_line_id, `date`, SUM(impressions) AS p1 FROM ${catalog}.${schema}.silver_delivery_1p GROUP BY ad_server_line_id, `date`) d1
-      JOIN ${catalog}.${schema}.silver_verification_3p v ON v.ad_server_line_id = d1.ad_server_line_id AND v.`date` = d1.`date`) a
-LEFT JOIN l_outage_days o ON a.`date` = o.d AND a.vendor = o.vendor   -- an outage clears only its own vendor's rows
+      FROM (SELECT ad_server_line_id, `date`, SUM(impressions) AS p1 FROM l_d1p GROUP BY ad_server_line_id, `date`) d1
+      JOIN l_d3p v ON v.ad_server_line_id = d1.ad_server_line_id AND v.`date` = d1.`date`) a
+LEFT JOIN l_outage_days o ON a.`date` = o.d AND a.vendor = o.vendor   -- an outage clears only rows of its own vendor
 GROUP BY a.ad_server_line_id, trunc(a.`date`, 'MM');
 
 -- Payments are applied to an invoice, so cash is spread over its lines pro rata to the billed amount.
@@ -105,8 +119,8 @@ SELECT l.matched_order_line_id AS order_line_id, trunc(l.period_start, 'MM') AS 
 FROM m_invoice_lines l
 JOIN (SELECT invoice_id, SUM(sgn_amount) AS inv_total FROM m_invoice_lines GROUP BY invoice_id) t
   ON l.invoice_id = t.invoice_id
-LEFT JOIN (SELECT remittance_invoice_id, SUM(amount) AS paid
-           FROM ${catalog}.${schema}.silver_payments GROUP BY remittance_invoice_id) p
+LEFT JOIN (SELECT invoice_id AS remittance_invoice_id, SUM(paid_cash) AS paid
+           FROM m_pay_inv GROUP BY invoice_id) p
   ON l.invoice_id = p.remittance_invoice_id
 WHERE l.match_status = 'matched'
 GROUP BY l.matched_order_line_id, trunc(l.period_start, 'MM');
@@ -133,8 +147,8 @@ WITH w AS (
 b AS (
   SELECT o.order_id, o.order_line_id, o.ad_server_line_id, w.ms, o.channel, COALESCE(am.basis, o.billing_basis) AS billing_basis, o.guarantee_type,
          o.unit_type, o.rate_type, COALESCE(am.gross_rate, o.gross_rate) AS gross_rate, COALESCE(am.comm, o.agency_commission_pct, 0) AS comm,
-         o.booked_units AS booked_total, o.cancelled_date, o.cancellation_notice_days AS notice_days, w.flight_days,
-         CAST(o.booked_units * CASE WHEN o.unit_type = 'spots' THEN w.overlap_days / w.flight_days
+         COALESCE(am.booked_total, o.booked_units) AS booked_total, o.cancelled_date, o.billing_cap_pct, o.bonus_units, o.cancelled_by, o.cancellation_notice_days AS notice_days, w.flight_days,
+         CAST(COALESCE(am.booked_total, o.booked_units) * CASE WHEN o.unit_type = 'spots' THEN w.overlap_days / w.flight_days
                                     ELSE (w.overlap_days / w.dim) / w.frac_total END AS DECIMAL(18,4)) AS booked_units,
          CAST(COALESCE(am.gross_rate, o.gross_rate) AS DOUBLE) / CASE WHEN o.rate_type = 'cpm' THEN 1000 ELSE 1 END
            * (1 - COALESCE(am.comm, o.agency_commission_pct, 0) / 100) AS net_unit
@@ -157,7 +171,7 @@ u AS (
          COALESCE(fw.n, 0) > 0 AS has_fee_waiver,
          ox.served_ex_outage, ox.measured_ex_outage, COALESCE(ox.outage_days, 0) AS outage_days,
          c.given_days, c.last_service_date,
-         CASE WHEN c.notice_days IS NOT NULL AND c.given_days < c.notice_days
+         CASE WHEN c.notice_days IS NOT NULL AND c.given_days < c.notice_days AND COALESCE(b.cancelled_by, '') <> 'seller'
               THEN CAST(ROUND(b.booked_total * b.net_unit / b.flight_days * (c.notice_days - c.given_days), 2) AS DECIMAL(18,2))
               ELSE CAST(0 AS DECIMAL(18,2)) END AS fee_owed
   FROM b

@@ -22,5 +22,7 @@ FROM (
         WHERE guarantee_type = 'guaranteed' AND cancelled_date IS NULL AND NOT has_makegood)
   WHERE delivered_units IS NOT NULL
 )
+-- a shortfall of up to one day of average delivery is a day-boundary effect (month-end delivery recorded on the next day), not under-delivery
 WHERE pct < ${delivery_green_min} AND booked_units - delivered_units > ${rounding_tolerance_units}
+  AND booked_units - delivered_units > booked_total / NULLIF(flight_days, 0)
   AND credited_amt < ROUND((booked_units - delivered_units) * net_unit, 2) - ${billed_green_abs_max};
