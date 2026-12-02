@@ -1,0 +1,23 @@
+-- L1: under-delivery on a guaranteed line with no makegood. Metric: delivered / booked x 100 (delivery_vs_booked band).
+-- Delivered is the line's billing-basis count (first party for 1p and linear spots, third party otherwise).
+-- Cancelled lines are skipped (a cancelled line is expected to under-deliver). Differences within the rounding tolerance are green.
+-- Placeholders: ${catalog}, ${schema}, ${delivery_green_min}, ${delivery_amber_min}, ${rounding_tolerance_units}.
+
+DELETE FROM ${catalog}.${schema}.gold_gap_findings WHERE gap_code = 'L1';
+
+INSERT INTO ${catalog}.${schema}.gold_gap_findings
+  (finding_id, order_line_id, invoice_period, gap_code, gap_amt, evidence, band, confidence, created_at)
+SELECT concat('L1-', order_line_id, '-', date_format(ms, 'yyyyMM')), order_line_id, ms, 'L1',
+       CAST(ROUND((booked_units - delivered_units) * net_unit, 2) AS DECIMAL(18,2)),
+       to_json(named_struct('booked_units', booked_units, 'delivered_units', delivered_units,
+                            'delivery_pct', ROUND(pct, 2), 'billing_basis', billing_basis, 'net_unit', net_unit)),
+       CASE WHEN pct >= ${delivery_amber_min} THEN 'amber' ELSE 'red' END,
+       0.9, current_timestamp()
+FROM (
+  SELECT *, delivered_units * 100 / NULLIF(booked_units, 0) AS pct
+  FROM (SELECT *, CASE billing_basis WHEN '1p' THEN served_units WHEN '3p' THEN basis_units ELSE measured_units END AS delivered_units
+        FROM l_parts
+        WHERE guarantee_type = 'guaranteed' AND cancelled_date IS NULL AND NOT has_makegood)
+  WHERE delivered_units IS NOT NULL
+)
+WHERE pct < ${delivery_green_min} AND booked_units - delivered_units > ${rounding_tolerance_units};

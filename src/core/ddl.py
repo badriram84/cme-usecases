@@ -46,7 +46,10 @@ def run_ddl(spark, catalog: str, schema: str, ddl_dir) -> list[str]:
             try:
                 spark.sql(s)
             except Exception as e:  # constraints are re-run on every setup; skip existing ones
-                if (_is_add_constraint(s) or _is_add_column(s)) and _already_exists(e):
+                if _is_add_column(s) and _already_exists(e):
+                    print("  skipped (column exists):", s.splitlines()[0][:100])
+                    continue
+                if _is_add_constraint(s) and _already_exists(e):
                     continue
                 if _is_rename_column(s) and _rename_already_done(s, e):
                     print("  skipped (already renamed):", s.splitlines()[0][:100])

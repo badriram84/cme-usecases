@@ -66,4 +66,45 @@ resources:
               - ${var.uc1_schema}
               - --volume
               - raw
-              - --small
+
+    uc1_build:
+      name: uc1_build
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+      tasks:
+        - task_key: build
+          environment_key: default
+          spark_python_task:
+            python_file: ../src/uc1_ad_revenue/jobs/build.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${var.uc1_schema}
+              - --as-of-date
+              - ${var.as_of_date}
+
+    uc1_score:
+      name: uc1_score
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+      tasks:
+        - task_key: score
+          environment_key: default
+          spark_python_task:
+            python_file: ../src/uc1_ad_revenue/jobs/score.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${var.uc1_schema}

@@ -31,3 +31,5 @@ planted:
   # Share of the target budget given to each code (sums to 1).
   weights: {L1: 0.20, L2: 0.12, L3: 0.12, L4: 0.06, L6: 0.08, L10: 0.10, L11: 0.16, L12: 0.16}
   overpaid: {count: 6, pct_min: 3.0, pct_max: 8.0}
+  # Short pays: cash below the invoice total by more than tolerance (count is not scaled; drawn after all other payment draws).
+  underpaid: {count_min: 3, count_max: 5, pct_min: 0.6, pct_max: 6.0}

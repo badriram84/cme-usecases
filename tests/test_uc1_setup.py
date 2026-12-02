@@ -164,7 +164,7 @@ def test_setup_job_runs_all_ddl_with_fake_spark():
     sp = Fake()
     assert setup.run(sp, "workspace", "cme_uc1") == ["silver_orders"]
     creates = [s for s in sp.sql_log if s.startswith("CREATE TABLE")]
-    assert len(creates) == 11 and len([s for s in sp.sql_log if "ADD CONSTRAINT" in s]) == 6
+    assert len(creates) == 12 and len([s for s in sp.sql_log if "ADD CONSTRAINT" in s]) == 11
     assert all("workspace.cme_uc1." in s for s in creates) and all("workspace.cme_uc1." in s for s in creates)
     assert not any("${" in s for s in sp.sql_log)
 
@@ -298,3 +298,20 @@ def test_dq_check_fails_batch_on_null_placement_id():
     assert "placement_id IS NULL" in ok.sql_seen[0] and DQ_SQL.exists()
     with pytest.raises(SystemExit, match="placement_id"):
         run_dq_checks(Spark(3), {})
+
+
+def test_ddl_runner_logs_skipped_existing_column(capsys, tmp_path):
+    from core.ddl import run_ddl
+    (tmp_path / "10.sql").write_text("ALTER TABLE c.s.t ADD COLUMNS (x INT);", encoding="utf-8")
+
+    class Fake:
+        def sql(self, s):
+            if s.startswith("ALTER"):
+                raise RuntimeError("[FIELDS_ALREADY_EXISTS] Column x already exists")
+            return self
+
+        def collect(self):
+            return []
+
+    run_ddl(Fake(), "c", "s", tmp_path)
+    assert "skipped (column exists)" in capsys.readouterr().out

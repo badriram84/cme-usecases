@@ -17,6 +17,9 @@ variables:
   warehouse_id:
     description: SQL warehouse ID
     default: 8cae1375ed5b12a8
+  as_of_date:
+    description: "UC1 recoverability ageing date, YYYY-MM-DD, or 'latest' (the latest payment date in the data)"
+    default: latest
   lakebase_user:
     description: Postgres role for Lakebase logins (default is the Databricks user running the deploy; nothing personal is stored in the repo)
     default: ${workspace.current_user.userName}
