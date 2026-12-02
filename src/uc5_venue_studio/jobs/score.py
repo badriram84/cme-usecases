@@ -8,13 +8,19 @@ Suites:
   waterfall        every event's waterfall adds up exactly.
   forecast         event-level MAPE of final sell-through at 30, 14 and 7 days out (generated season treated as played), the
                    method that produced gold_sellthrough_forecast, and how often the cautious (p80) forecast was reached.
-  pricing          sections planted over-priced should get a decrease, under-priced an increase (config/uc5/pricing_targets).
+  guardrails       truth/guardrail_planted: each guardrail (step_cap, jurisdiction_cap, deal_floor, ada_parity) must fire where it was
+                   planted (recall) and every firing must be explained by the limit actually binding (precision). Firings on other
+                   events are natural clamps and are counted in the detail. Target 100%.
+  pricing          sections planted over-priced should get a decrease, under-priced an increase (config/uc5/pricing_targets), scored on
+                   everything except the sections and levels planted for a guardrail scenario (those count in the guardrails suite only).
+                   Also recall/precision by planted gap size (under 15%, 15-25%, 25% and over) and $-weighted recall.
 If a check misses, the check is fixed; the truth is never changed.
 """
 import argparse
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import yaml
 
@@ -24,8 +30,14 @@ sys.path.insert(0, str(SRC))
 
 from core.eval import score as core_score  # noqa: E402
 from core.sqlrun import load_statements  # noqa: E402
+from uc5_venue_studio.configs import load_guardrails  # noqa: E402
 from uc5_venue_studio.forecast.comparables import load_forecast_config  # noqa: E402
 from uc5_venue_studio.manifest.checks import CODES, check_event, load_check_config  # noqa: E402
+from uc5_venue_studio.scoring.guardrail_suite import guardrail_rows  # noqa: E402,F401
+from uc5_venue_studio.scoring.pricing_suite import oracle_rows, pricing_rows  # noqa: E402,F401
+from uc5_venue_studio.scoring.frames import elasticity, section_inputs, simulator_frame  # noqa: E402
+from uc5_venue_studio.scoring.simulator import simulate, simulator_rows  # noqa: E402
+from uc5_venue_studio.scoring.rows import _nn, _row  # noqa: E402,F401
 from uc5_venue_studio.manifest.inputs import KEYS, TICKET_COLS, event_inputs, score_issues, seat_maps  # noqa: E402
 
 ROOT = SRC.parent
@@ -34,15 +46,6 @@ PRICING_TARGETS = ROOT / "config" / "uc5" / "pricing_targets.yaml"
 STAGE_DDL = ("suite STRING, code STRING, planted BIGINT, found BIGINT, true_positives BIGINT, recall DOUBLE, "
              "precision DOUBLE, target_met BOOLEAN, metric_value DOUBLE, detail STRING")
 STAGE_COLS = [c.split()[0] for c in STAGE_DDL.split(", ")]
-PLANTED_TO_DIRECTION = {"over": "decrease", "under": "increase"}
-
-
-def _nn(x):
-    return None if x is None or x != x else float(x)
-
-
-def _row(suite, code, planted, found, tp, recall, precision, met, value=None, detail=None):
-    return (suite, str(code), int(planted), int(found), int(tp), _nn(recall), _nn(precision), bool(met), _nn(value), detail)
 
 
 # --------------------------------------------------------------------------- manifest checks and decoys
@@ -131,25 +134,7 @@ def forecast_rows(fc: pd.DataFrame, actual: pd.DataFrame, events: pd.DataFrame, 
     return rows
 
 
-# --------------------------------------------------------------------------- pricing
-def pricing_rows(signals: pd.DataFrame, truth: pd.DataFrame, targets: dict) -> list[tuple]:
-    """Planted over-priced sections should get a decrease, under-priced an increase. Recall = planted pairs with the right
-    direction / planted; precision = right-direction recommendations / all decrease+increase recommendations."""
-    s = signals[signals["direction"].isin(["decrease", "increase"])][["event_id", "section", "direction"]]
-    t = truth.assign(expected=truth["planted"].map(PLANTED_TO_DIRECTION))
-    out = []
-    for code, sub_t, sub_s in [("over", t[t["planted"] == "over"], s[s["direction"] == "decrease"]),
-                               ("under", t[t["planted"] == "under"], s[s["direction"] == "increase"]),
-                               ("ALL", t, s)]:
-        hit = sub_t.merge(sub_s, left_on=["event_id", "section", "expected"], right_on=["event_id", "section", "direction"])
-        rec = len(hit) / len(sub_t) if len(sub_t) else None
-        prec = len(hit) / len(sub_s) if len(sub_s) else None
-        met = (rec or 0) >= targets["recall"] and (prec or 0) >= targets["precision"]
-        out.append(_row("pricing", code, len(sub_t), len(sub_s), len(hit), rec, prec, met))
-    return out
-
-
-def run(spark, catalog: str, schema: str, volume: str) -> bool:
+def run(spark, catalog: str, schema: str, volume: str, days_out: int | None = None) -> bool:
     fq = f"{catalog}.{schema}"
     values = {"catalog": catalog, "schema": schema}
     mcfg, fcfg = load_check_config(), load_forecast_config()
@@ -170,18 +155,37 @@ def run(spark, catalog: str, schema: str, volume: str) -> bool:
     method = q(f"SELECT MAX(method) AS m FROM {fq}.gold_sellthrough_forecast")["m"].iloc[0]
     events = q(f"SELECT event_id, event_date FROM {fq}.silver_events")
     rows += forecast_rows(fc[fc["days_out"] > 0], actual, events, fcfg, method)
-    signals = q(f"SELECT event_id, section, direction FROM {fq}.gold_price_section_signal")
-    ptruth = q(f"SELECT event_id, section, planted FROM {fq}.truth_pricing_planted")
-    rows += pricing_rows(signals, ptruth, ptargets)
+    d = int(days_out if days_out is not None else fcfg["decision_days_out"])
+    signals = q(f"SELECT event_id, section, direction, reason_codes, CAST(score AS DOUBLE) AS score, CAST(raw_change_pct AS DOUBLE) AS raw_change_pct, CAST(recommended_face AS DOUBLE) AS engine_price, "
+                f"CAST(change_pct AS DOUBLE) AS change_pct FROM {fq}.gold_price_section_signal WHERE days_out = {d}")
+    ptruth = q(f"SELECT event_id, section, planted, CAST(magnitude_pct AS DOUBLE) AS magnitude_pct FROM {fq}.truth_pricing_planted")
+    gtruth = q(f"SELECT event_id, guardrail, section, price_level FROM {fq}.truth_guardrail_planted")
+    cells = q(f"SELECT event_id, section, CAST(price_level AS INT) AS price_level, CAST(seats AS INT) AS seats, "
+              f"CAST(sold_to_date AS INT) AS sold, CAST(face_sum AS DOUBLE) AS face_sum FROM {fq}.gold_sales_pace WHERE days_out = {d}")
+    stakes = cells.groupby(["event_id", "section"], as_index=False).agg(seats=("seats", "sum"), sold=("sold", "sum"), face=("face_sum", "sum"))
+    stakes = stakes.assign(avg_face=stakes["face"] / stakes["seats"].clip(lower=1), unsold=stakes["seats"] - stakes["sold"])
+    rows += pricing_rows(signals, ptruth, ptargets, stakes=stakes)
+    oracle = q(f"SELECT event_id, section_id, CAST(gap_pct AS DOUBLE) AS gap_pct, gap_source FROM {fq}.truth_pricing_oracle")
+    rows += oracle_rows(signals, oracle, ptargets, stakes=stakes)
+    full = q(f"SELECT event_id, section_id, CAST(true_value_price AS DOUBLE) AS true_value_price FROM {fq}.truth_pricing_oracle")
+    sim = simulator_frame(spark, catalog, schema, d, section_inputs(spark, catalog, schema, d), signals[["event_id", "section", "engine_price"]], full)
+    rows += simulator_rows(simulate(sim, load_guardrails()["max_step_pct"], elasticity()), ptargets)
+    rec = q(f"SELECT event_id, price_level, reason_codes, CAST(current_face AS DOUBLE) AS current_face, "
+            f"CAST(recommended_face AS DOUBLE) AS recommended_face, CAST(`floor` AS DOUBLE) AS `floor`, CAST(max_price AS DOUBLE) AS max_price "
+            f"FROM {fq}.gold_price_recommendation WHERE days_out = {d}")
+    rows += guardrail_rows(signals, rec, gtruth, load_guardrails()["max_step_pct"])
     spark.createDataFrame(rows, STAGE_DDL).createOrReplaceTempView("stg_eval")
     for stmt in load_statements(SCORE_SQL / "10_write_eval.sql", values):
         spark.sql(stmt)
     shown = q(f"SELECT suite, code, planted, found, true_positives, recall, precision, metric_value, target_met, detail "
               f"FROM {fq}.eval_results e WHERE run_ts = (SELECT MAX(run_ts) FROM {fq}.eval_results x WHERE x.suite = e.suite) "
-              f"AND suite IN ('manifest_checks', 'waterfall', 'forecast', 'pricing', 'forecast_methods') "
+              f"AND suite IN ('manifest_checks', 'waterfall', 'forecast', 'pricing', 'pricing_planted', 'simulator', 'guardrails', 'forecast_methods') "
               f"ORDER BY suite, CASE WHEN code LIKE '%ALL' THEN 99 ELSE 0 END, length(code), code")
     pd.set_option("display.width", 250, "display.max_colwidth", 70)
     print(shown.drop(columns="detail").to_string(index=False))
+    for r in rows:
+        if r[0] in ("pricing", "pricing_planted", "simulator") and r[1] in ("RECALL_USD", "SCOPE_EXCLUDED", "MERGE_RULE", "P_AT_200", "DEMO_READY"):
+            print(f"{r[0]} {r[1]}: {r[9]}")
     missed = [r for r in rows if not r[7]]
     for r in missed:
         print("MISSED:", r[0], r[1], f"recall={r[5]} precision={r[6]} value={r[8]}")
@@ -194,9 +198,10 @@ def main() -> None:
     p.add_argument("--catalog", required=True)
     p.add_argument("--schema", required=True)
     p.add_argument("--volume", default="raw")
+    p.add_argument("--days-out", type=int, default=None, help="decision day to score (default: forecast.yaml decision_days_out)")
     a = p.parse_args()
     from pyspark.sql import SparkSession
-    if not run(SparkSession.builder.getOrCreate(), a.catalog, a.schema, a.volume):
+    if not run(SparkSession.builder.getOrCreate(), a.catalog, a.schema, a.volume, a.days_out):
         raise SystemExit(1)  # job shows as failed when targets are missed
 
 

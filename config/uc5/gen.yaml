@@ -6,7 +6,7 @@ hard_mode: true
 small_scale: 0.1
 season: {start: "2027-01-01", end: "2027-12-31"}
 
-venue: {venue_id: "VEN-01", name: "Arena 1", state: NC}
+venue: {venue_id: "VEN-01", name: "Arena 1", state: JUR-B}
 
 # Events over the season (one per day at most).
 full_events: {basketball: 45, hockey: 45, concert: 140, family: 70}
@@ -43,8 +43,17 @@ price:
   min_price: {concert: [35, 60],   basketball: [30, 50],   hockey: [28, 45],   family: [20, 32]}
   level_edge_power: 1.3
 
-# Demand: mean logit of seat sell-through by category (higher sells more); sd is the spread between events.
-demand: {mean: {concert: 0.9, basketball: 0.5, hockey: 0.3, family: 0.2}, sd: 0.7}
+# Demand: mean logit of seat sell-through by category (calibrated so a season looks like a real arena: concerts ~85-90% sold,
+# sports ~75-90%, family ~70-85%); sd is the spread between events. elasticity: logit change per natural-log unit of
+# (fair price / face price), the same constant for every seat. upper_bowl: logit penalty for the upper bowl (it sells less and later).
+demand: {mean: {concert: 2.4, basketball: 1.4, hockey: 1.4, family: 1.3}, sd: 0.55, elasticity: 4.0, upper_bowl: 0.5, section_noise: 0.2}
+# Noise classes. VALUE noise is a lasting section demand shift: it changes what a section is worth, so it is part of the pricing
+# truth (truth/pricing_oracle.csv, gap_source value_drift). SAMPLING noise is random draws around the same value: not truth.
+noise_classes:
+  value: [demand.section_noise]
+  sampling: [resale.event_noise, resale.section_noise, resale.daily_noise, curve.rush_sd, curve.warp_sd]   # plus the per-seat sales draw
+# Sales curve: share of tickets in the early rush, with event-to-event noise; upper-bowl tickets are later.
+curve: {rush_share: 0.30, rush_sd: 0.08, warp_sd: 0.12, warp_adj: 0.25, upper_late_share: 0.5}
 channel_mix:
   concert: {primary: 0.97, season: 0.0, group: 0.03}
   basketball: {primary: 0.76, season: 0.18, group: 0.06}
@@ -73,9 +82,16 @@ holds:
 deal_noise_pct: 1.0
 
 # Resale snapshots: one row per section per day for the last N days (sections with at least min_sold sold seats).
-resale: {days: 30, min_sold: 5}
+# Resale is NOT drawn from the planted over/under: the asking premium comes from the section's expected sell-through
+# (the same demand model that drives primary sales), the event's demand, plus noise.
+#   premium = slope * (expected sell-through - pivot) + scarcity * max(0, expected sell-through - scarcity_from) + event_adj * adj_k
+#             + event noise + section noise + daily noise
+resale: {days: 30, min_sold: 5, slope: 1.2, pivot: 0.75, scarcity: 3.0, scarcity_from: 0.9, adj_k: 0.08,
+         event_noise: 0.04, section_noise: 0.05, daily_noise: 0.02, clip: [-0.45, 1.5]}
 
-# Pricing truth: about this share of event x section pairs is planted over- or under-priced.
+# Pricing truth: about this share of event x section pairs is planted over- or under-priced. magnitude_pct is the
+# price-vs-value gap: an under-priced section's fair price is magnitude% above its face price (over: below). The gap enters the
+# demand model through the elasticity, and nowhere else.
 planted_pricing:
   pair_share: 0.08
   over: {magnitude_pct: [10, 35]}
@@ -105,3 +121,24 @@ planted_manifest:
 # Messy client-style copy of every table. Full scale writes the messy ticketer for the first N events only
 # (the standard copy always has every event); small scale has fewer events than N, so it writes them all.
 messy_ticketer_events: 30
+
+# Hard-mode confounders that move demand (and so primary sales and resale) but are not pricing errors.
+confounders:
+  dow: {mon: -0.30, tue: -0.30, wed: -0.20, thu: -0.10, fri: 0.30, sat: 0.45, sun: 0.10}
+  month_amp: {basketball: 0.25, hockey: 0.25, concert: 0.20, family: 0.25}      # logit amplitude of the seasonal swing
+  month_peak: {basketball: 2, hockey: 2, concert: 7, family: 12}                  # month with the strongest demand
+  team_form: {sd_p: 0.12, mean_p: 0.55, window: 10, k: 2.5}                        # win-rate series: logit = k * (win rate - 0.5)
+  competing_events: {dates: 16, effect: -0.35}                                     # big events in the city within one day of ours
+  weather: {share: 0.10, effect: -0.30}
+  artist_tier: {share: {A: 0.2, B: 0.45, C: 0.35}, effect: {A: 0.9, B: 0.1, C: -0.7}}   # concerts only
+
+# Hard mode: guardrail scenarios planted on a few events (truth/guardrail_planted.csv). per_type_pct of events each (at least min).
+guardrail_scenarios:
+  per_type_pct: 3.0
+  min: 6
+  # step_cap: planted only on sections with at least min_unsold_seats seats expected to stay unsold (at the event's expected demand and
+  # with the planted gap), so a price move has seats to apply to
+  step_cap: {magnitude_pct: [50, 90], sections: 2, candidate_factor: 4, eligibility: {min_unsold_seats: 40}}     # section so under-priced that the wanted rise is above the 10% step cap
+  jurisdiction_cap: {state: JUR-A, magnitude_pct: [80, 120], sections: 2}   # event in a state with a 5% markup cap (invented jurisdiction JUR-A, see jurisdictions.yaml)
+  deal_floor: {magnitude_pct: [60, 90], level_share: 0.75, max_sections: 10}   # over-price the sections holding most of the cheapest level, which sits at the deal-sheet minimum
+  ada_parity: {gap_pct: [0.4, 1.0], level_shock: 3.0}        # two neighbouring levels priced close together, one hot and one cold

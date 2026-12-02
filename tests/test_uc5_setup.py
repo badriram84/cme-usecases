@@ -22,6 +22,7 @@ EXPECTED = {
     "resale_snapshots": ["event_id", "snapshot_at", "section", "row", "price", "quantity"],
     "deal_sheet": ["event_id", "deal_capacity", "scale_levels", "min_price", "max_price"],
     "events": ["event_id", "venue_id", "configuration_id", "category", "event_date", "on_sale_date", "state"],
+    "event_context": ["event_id", "dow", "month", "team_form", "competing", "weather", "artist_tier"],
 }
 GOLD = {
     "gold_price_recommendation": ["event_id", "price_level", "recommended_face", "all_in_price", "max_price",
@@ -81,6 +82,7 @@ def silver():
     tables = parse_ddl((DDL_DIR / "10_silver.sql").read_text(encoding="utf-8"))
     add_columns(tables, (DDL_DIR / "40_silver_flags.sql").read_text(encoding="utf-8"))
     add_columns(tables, (DDL_DIR / "70_hard_mode_and_forecast.sql").read_text(encoding="utf-8"))
+    tables.update(parse_ddl((DDL_DIR / "90_event_context.sql").read_text(encoding="utf-8")))
     return tables
 
 
@@ -104,7 +106,7 @@ def test_template_allowed_values():
     assert allowed[("ticketer_export", "status")] == ["available", "sold", "held", "killed", "ops"]
     assert allowed[("ticketer_export", "channel")] == ["primary", "season", "group"]
     assert allowed[("kill_sheet", "reason")] == ["camera", "stage", "sound", "sightline", "other"]
-    assert allowed[("kill_sheet", "status")] == ["confirmed", "pending"]
+    assert allowed[("kill_sheet", "status")] == ["confirmed", "pending", "released"]
     assert allowed[("holds", "party")] == ["artist", "promoter", "sponsor", "team", "venue"]
     assert allowed[("events", "category")] == ["concert", "basketball", "hockey", "family"]
 
@@ -157,9 +159,9 @@ def test_configs_load():
     assert g == {"max_step_pct": 10, "max_daily_pct": 10, "renewal_cap_pct": 5, "accessible_parity": True,
                  "human_approval": True, "allow_decrease": True, "fee_pct": 12, "max_levels": 6}
     j = {r["state"]: r for r in load_jurisdictions()}
-    assert j["NC"]["resale_markup_cap_pct"] == 20 and j["NC"]["fee_cap_pct"] == 10
-    assert j["ME"]["resale_markup_cap_pct"] == 10
-    assert j["VT"]["resale_markup_cap_pct"] == 10 and "110" in j["VT"]["notes"]
+    assert j["JUR-B"]["resale_markup_cap_pct"] == 20 and j["JUR-B"]["fee_cap_pct"] == 10
+    assert j["JUR-C"]["resale_markup_cap_pct"] == 10
+    assert j["JUR-D"]["resale_markup_cap_pct"] == 10 and "110" in j["JUR-D"]["notes"]
     assert sum(1 for r in j.values() if r["resale_markup_cap_pct"] is None and r["fee_cap_pct"] is None) == 2
     assert all("verify before use" in r["notes"].lower() for r in j.values())
 
@@ -170,7 +172,7 @@ def test_config_validation_rejects_bad_input(tmp_path):
     with pytest.raises(ValueError):
         load_guardrails(bad)
     badj = tmp_path / "j.yaml"
-    badj.write_text("jurisdictions:\n  - {state: NC, resale_markup_cap_pct: 20, fee_cap_pct: 10, "
+    badj.write_text("jurisdictions:\n  - {state: JUR-B, resale_markup_cap_pct: 20, fee_cap_pct: 10, "
                     "all_in_required: null, notes: no caveat}\n", encoding="utf-8")
     with pytest.raises(ValueError):
         load_jurisdictions(badj)
@@ -204,7 +206,7 @@ def test_setup_job_with_fake_spark():
     sp = Fake()
     assert setup.run(sp, "workspace", "cme_uc5") == ["silver_seats"]
     sqls = [x[1] for x in sp.log if x[0] == "sql"]
-    assert len([s for s in sqls if s.startswith("CREATE TABLE") and "_ddl_applied" not in s]) == 21
+    assert len([s for s in sqls if s.startswith("CREATE TABLE") and "_ddl_applied" not in s]) == 24
     assert any("ADD CONSTRAINT" in s for s in sqls) and any(s.startswith("INSERT OVERWRITE") for s in sqls)
-    assert ("view", "stg_jurisdictions", 5) in sp.log
+    assert ("view", "stg_jurisdictions", 6) in sp.log
     assert not any("${" in s for s in sqls) and all("workspace.cme_uc5." in s for s in sqls if s.startswith("CREATE"))

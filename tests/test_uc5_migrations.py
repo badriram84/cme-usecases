@@ -114,7 +114,7 @@ def test_apply_runs_pending_in_order_without_a_database():
     assert migrate.apply_migrations(again, migs, log=lambda *_: None) == []
     assert not any(s.startswith("CREATE TABLE venue") for s in again.log)
     partial = FakeConn({1: migs[0].checksum})
-    assert migrate.apply_migrations(partial, migs, log=lambda *_: None) == [2, 3, 4, 5]
+    assert migrate.apply_migrations(partial, migs, log=lambda *_: None) == [2, 3, 4, 5, 6]
     with pytest.raises(RuntimeError):
         migrate.apply_migrations(FakeConn({1: "stale"}), migs, log=lambda *_: None)
 
@@ -202,10 +202,10 @@ def test_apply_against_lakebase():
     conn = migrate.connect_lakebase(profile=load_config()["workspace"]["profile"])
     try:
         first = migrate.apply_migrations(conn, schema=schema, log=lambda *_: None)
-        assert first in ([], [1, 2, 3, 4, 5])                     # [] when an earlier run already applied them
+        assert first in ([], [1, 2, 3, 4, 5, 6], [6])                     # [] when an earlier run already applied them
         assert migrate.apply_migrations(conn, schema=schema, log=lambda *_: None) == []   # idempotent
         tables = dict(migrate.table_report(conn, schema))
-        assert set(TABLES) | {"schema_migrations"} <= set(tables) and tables["schema_migrations"] == 5
+        assert set(TABLES) | {"schema_migrations"} <= set(tables) and tables["schema_migrations"] == 6
     finally:
         conn.close()
 

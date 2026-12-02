@@ -25,20 +25,24 @@ BOARD_DDL = ("event_id STRING, section STRING, action STRING, qty BIGINT, floor_
              "seats_left BIGINT, days_out BIGINT")
 
 
-def run(spark, catalog: str, schema: str) -> dict:
+def run(spark, catalog: str, schema: str, days_out: int | None = None) -> dict:
     t0 = time.time()
     fcfg, acfg = cmp_mod.load_forecast_config(), engine.load_allotment_config()
-    d = fcfg["decision_days_out"]
+    d = int(days_out if days_out is not None else fcfg["decision_days_out"])
     sec = read_inputs(spark, catalog, schema, d, load_pricing_config())
     sec = sec[sec["forecast_p50"].notna()]
-    sig = spark.sql(f"SELECT event_id, section, direction FROM {catalog}.{schema}.gold_price_section_signal").toPandas()
+    sig = spark.sql(f"SELECT event_id, section, direction, CAST(change_pct AS DOUBLE) AS change_pct FROM {catalog}.{schema}.gold_price_section_signal WHERE days_out = {d}").toPandas()
     sec = sec.merge(sig, on=["event_id", "section"], how="left")
     board = engine.board(sec, acfg, d)
-    print(board["action"].value_counts().to_string())
+    m = engine.mix(board)
+    print("decisions:", ", ".join(f"{a} {n}" for a, n in m["decisions"].items()), f"(total {sum(m['decisions'].values())})")
+    r = m["scheduled_releases"]
+    print(f"scheduled hold releases (not decisions): {r['sections']} sections, {r['seats']} seats, "
+          f"release dates {r['first']} to {r['last']}")
     spark_df = board.copy()
     spark_df["by_date"] = spark_df["by_date"].map(lambda x: None if x is None or x != x else x)
     reader.to_spark_df(spark, spark_df, BOARD_DDL).createOrReplaceTempView("stg_allotment")
-    for stmt in load_statements(WRITE_SQL, {"catalog": catalog, "schema": schema}):
+    for stmt in load_statements(WRITE_SQL, {"catalog": catalog, "schema": schema, "days_out": d}):
         spark.sql(stmt)
     print(f"gold_allotment_recommendation: {len(board)} rows ({len(sec)} sections, sold-out sections skipped); "
           f"done in {time.time() - t0:.0f}s")
@@ -49,9 +53,10 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--catalog", required=True)
     p.add_argument("--schema", required=True)
+    p.add_argument("--days-out", type=int, default=None, help="decision day, days before each event (default: forecast.yaml decision_days_out)")
     a = p.parse_args()
     from pyspark.sql import SparkSession
-    run(SparkSession.builder.getOrCreate(), a.catalog, a.schema)
+    run(SparkSession.builder.getOrCreate(), a.catalog, a.schema, a.days_out)
 
 
 if __name__ == "__main__":

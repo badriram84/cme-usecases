@@ -1,12 +1,15 @@
 """Allotment board: one action per upcoming event x section, from the forecast and the seats still unsold.
 
 Actions: hold | rescale | release_holds (with a date) | allot_partner (qty, floor price, by date).
-Rules (thresholds in config/uc5/allotment.yaml), first match wins:
-  1. nothing left to sell (sold out)            -> no row: no action on a sold-out section
-  2. unsold p80 == 0 (sells out even cautiously) -> hold
-  3. unsold p50 >= act share of seats:  holds cover enough of it -> release_holds by decision date + notice days
-                                         otherwise              -> allot_partner of the p50 unsold, at or above the floor
-  4. unsold p80 >= rescale share and the price signal says decrease -> rescale
+Order per section (thresholds in config/uc5/allotment.yaml), first match wins:
+  0. nothing left to sell (sold out)              -> no row: no action on a sold-out section
+  1. unsold p80 == 0 (sells out even cautiously)  -> hold
+  2. rescale: the price signal says decrease (after the guardrails, a real cut is left) and unsold p80 is at least the
+     rescale share of the seats -> cut the price first
+  3. release_holds: holds exist and unsold p50 is at least the release share -> release the holds on their own release date
+     (never before the decision day)
+  4. allot_partner: unsold p80 is at least the partner share -> allot what p80 unsold leaves, at most partner_cap_share of the
+     section's seats, never earlier than partner_max_days_before days before the event, at or above the floor price
   5. otherwise hold
 Accessible and companion seats are never in these counts (they are locked); every row for a section that has them says
 ADA_LOCKED. The partner floor is the average face less the discount, never below the deal sheet minimum; the jurisdiction's
@@ -45,17 +48,30 @@ def decide(r: dict, cfg: dict, days_out: int) -> dict | None:
     decision = pd.Timestamp(r["event_date"]).date() - timedelta(days=days_out)
     codes = ["ADA_LOCKED"] if int(r.get("ada_seats") or 0) > 0 else []
     action, qty, floor, by, top = "hold", 0, None, None, None
+    event_day = pd.Timestamp(r["event_date"]).date()
+    chg = float(r["change_pct"]) if _nn(r.get("change_pct")) else 0.0
     if u80 == 0:
         codes.append("SELLS_OUT_P80")
-    elif u50 >= cfg["unsold_share_act"] * seats and u50 >= cfg["min_qty"]:
-        codes.append("UNSOLD_P50_HIGH")
-        if held > 0 and held >= cfg["release_cover_share"] * u50:
-            action, qty = "release_holds", min(held, max(u50, cfg["min_qty"]))
-            by = decision + timedelta(days=cfg["release_notice_days"])
-            codes.append("HOLDS_AVAILABLE")
+    elif r.get("direction") == "decrease" and chg < -0.005 and u80 >= cfg["unsold_share_rescale"] * seats and u80 >= cfg["min_qty"]:
+        action, qty = "rescale", u80
+        codes += ["UNSOLD_P80_HIGH", "PRICE_SIGNAL_DECREASE", "WITHIN_GUARDRAILS"]
+    elif held >= cfg["min_qty"] and u50 >= cfg["unsold_share_release"] * seats and u50 >= cfg["min_qty"]:
+        action, qty = "release_holds", min(held, max(u50, cfg["min_qty"]))
+        first = _nn(r.get("first_release")) and pd.Timestamp(r["first_release"]).date()
+        by = max(first, decision) if first else decision + timedelta(days=cfg["release_notice_days"])
+        codes += ["UNSOLD_P50_HIGH", "HOLDS_AVAILABLE"]
+    elif u80 >= cfg["unsold_share_partner"] * seats and u80 >= cfg["min_qty"]:
+        cap = int(cfg["partner_cap_share"] * seats)
+        qty = min(u80, cap, left)
+        if qty < cfg["min_qty"]:
+            qty = 0
+            codes.append("ON_TRACK")
         else:
-            action, qty = "allot_partner", min(u50, left)
-            by = pd.Timestamp(r["event_date"]).date() - timedelta(days=cfg["partner_lead_days"])
+            action = "allot_partner"
+            codes += ["UNSOLD_P80_HIGH"] + (["PARTNER_CAPPED"] if qty < min(u80, left) else [])
+            by = max(decision, event_day - timedelta(days=cfg["partner_max_days_before"]))
+            if by > decision:
+                codes.append("PARTNER_WINDOW")
             face = float(r["avg_face"])
             floor = round(face * (1 - cfg["partner_discount_pct"] / 100.0) + 1e-9, 2)
             if _nn(r.get("deal_min_price")) and floor < float(r["deal_min_price"]):
@@ -65,9 +81,6 @@ def decide(r: dict, cfg: dict, days_out: int) -> dict | None:
                 top = round(face * (1 + float(r["markup_cap_pct"]) / 100.0), 2)
                 codes.append("JURISDICTION_CAP")
             codes.append("ALLOT_PARTNER")
-    elif u80 >= cfg["unsold_share_rescale"] * seats and r.get("direction") == "decrease":
-        action, qty = "rescale", u80
-        codes.append("PRICE_SIGNAL_DECREASE")
     else:
         codes.append("ON_TRACK")
     why = (f"{left} seats still unsold; forecast leaves {u50} unsold (median) and {u80} (cautious). "
@@ -75,6 +88,19 @@ def decide(r: dict, cfg: dict, days_out: int) -> dict | None:
     return {"event_id": r["event_id"], "section": r["section"], "action": action, "qty": int(qty), "floor_price": floor,
             "by_date": by, "expected_unsold_p50": u50, "expected_unsold_p80": u80, "rationale": why,
             "reason_codes": ",".join(codes), "max_price": top, "seats_left": left, "days_out": days_out}
+
+
+DECISIONS = ("rescale", "allot_partner", "hold")
+
+
+def mix(board: pd.DataFrame) -> dict:
+    """Board summary with the scheduled hold releases kept apart from the decisions: a release is the holder's own date coming up,
+    the decisions (rescale, allot_partner, hold) are what the venue has to choose."""
+    n = board["action"].value_counts()
+    rel = board[board["action"] == "release_holds"]
+    return {"decisions": {a: int(n.get(a, 0)) for a in DECISIONS},
+            "scheduled_releases": {"sections": int(len(rel)), "seats": int(rel["qty"].sum()),
+                                   "first": rel["by_date"].min() if len(rel) else None, "last": rel["by_date"].max() if len(rel) else None}}
 
 
 def board(sec: pd.DataFrame, cfg: dict, days_out: int) -> pd.DataFrame:

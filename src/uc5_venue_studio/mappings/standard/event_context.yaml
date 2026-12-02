@@ -1,0 +1,5 @@
+# standard files -> event_context template (what a pricing team knows before the event: calendar, team form, competing events, weather forecast, artist tier)
+target_template: event_context
+pattern: event_context*
+casts:
+  team_form: decimal

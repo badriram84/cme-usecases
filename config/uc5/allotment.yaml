@@ -1,10 +1,11 @@
 # UC5 allotment board: what to do with the seats still unsold in each event x section, from the forecast.
 # Unsold p50 = sellable seats - forecast_p50; unsold p80 = sellable seats - forecast_p80 (cautious case, the bigger number).
 # Accessible and companion seats are never counted: they are locked. Jurisdiction caps and deal floors always apply.
-unsold_share_act: 0.40          # unsold p50 at or above this share of the section's sellable seats (about the worst quarter of sections) -> release holds or allot to a partner
-release_cover_share: 0.5        # release holds when the held seats cover at least this share of the unsold p50; otherwise allot to a partner
-unsold_share_rescale: 0.35      # unsold p80 at or above this share and a price decrease signal -> rescale
+unsold_share_rescale: 0.10      # 1. price signal says decrease and unsold p80 is at least this share of the section's seats -> rescale (cut the price)
+unsold_share_release: 0.15      # 2. holds exist and unsold p50 is at least this share -> release the holds on their release date
+unsold_share_partner: 0.25      # 3. unsold p80 is at least this share -> allot to a partner what p80 unsold leaves
+partner_cap_share: 0.25         #    never more than this share of a section's seats goes to a partner
+partner_max_days_before: 10     #    a partner allotment starts no earlier than this many days before the event
 release_notice_days: 7          # release_holds by decision date + this many days
-partner_lead_days: 7            # allot_partner by event date - this many days
 partner_discount_pct: 10        # partner floor price = average face price less this percent, never below the deal sheet minimum
 min_qty: 4                      # smaller quantities are not worth an action (hold instead)

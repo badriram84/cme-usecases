@@ -1,12 +1,13 @@
 # UC5 price bands: how the signals are combined. Guardrails (step, caps, parity, decreases) are in guardrails.yaml.
 value_weights: {view: 0.6, distance: 0.4}   # seat value of a section = weighted mean of its seats' view and distance scores
 signal:
-  pace_scale: 0.35          # natural-log units of pace ratio that count as one point of signal
-  resale_scale: 0.10        # natural-log units of resale-to-face ratio that count as one point of signal
-  pace_weight: 0.5
+  pace_weight: 0.5          # weights of the pace z and the resale z in the score
   resale_weight: 0.5
-  threshold: 1.0            # |score| at or above this -> decrease (score negative) or increase (score positive)
-  step_per_point_pct: 5.0   # suggested change per point of score, before the guardrails
+  sigma_floor_pace: 0.15    # an event's pace spread (logit units) is never taken below this, so a quiet event does not make noise look big
+  sigma_floor_resale: 0.03  # same for the resale spread (ln units)
+  threshold: 2.0            # |score| (in robust sigmas of the event's own sections) at or above this -> decrease (negative) or increase (positive)
+  reason_z: 1.0             # a pace or resale z beyond this many sigmas gets a reason code (PACE_BEHIND, RESALE_ABOVE_PEERS, ...)
+  step_per_point_pct: 2.5   # suggested change per point of score, before the guardrails (a score of 4 asks for 10%)
   resale_tol: 0.03          # resale ratio within 1 +- tol is "at face" (no reason code)
   pace_tol: 0.15            # section pace ratio within 1 +- tol is "on pace"
   min_seats_sold: 5         # sections with fewer sold tickets than this get no signal
@@ -14,3 +15,8 @@ level:
   pace_k_pct: 4.0           # level adjustment per natural-log unit of its pace ratio against similar events, percent
   pace_cap_pct: 3.0
   weekday_adj_pct: -1.0     # events on a weekday (Mon-Thu) price a little lower
+variant: pooled             # chosen by U5-3.4 comparison: highest uplift capture (registry in pricing/variants): per_event | pooled | eb_posterior
+eb: {posterior_threshold: 0.5, iterations: 200}
+model:
+  min_pool_events: 10       # fewer earlier events than this -> the event's own fit
+  context_ridge: 3.0        # ridge penalty of the regression of event levels on the event context

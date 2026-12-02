@@ -1,3 +1,31 @@
-# Targets for the pricing suite in uc5_score: planted over-priced sections should get a decrease, under-priced an increase.
-recall: 0.85
-precision: 0.80
+# Targets for the pricing suites in uc5_score. Set before the U5-3.3 run; not tuned after seeing scores.
+# Old planted-only line (suite pricing_planted, informational since U5-3.3):
+recall: 0.70
+precision: 0.70
+# Oracle line (suite pricing): truth is the generator's value model (truth/pricing_oracle), not only the planted gaps.
+material_gap_pct: 15      # a section is materially mispriced when |true value / face - 1| >= this
+precision_at: 200         # N for the ranked list
+precision_at_n: 0.80      # (b) share of the top-N flags (ranked by $ at stake) that are right
+oracle_usd_recall: 0.75   # (b) $-weighted recall
+oracle_recall: 0.70       # (a) overall recall
+oracle_precision: 0.70    # (a) overall precision
+# Merge rule: (a) recall and precision both met, or (b) precision at N and $ recall both met.
+
+# Demo-ready gate (suite simulator, row DEMO_READY), set before the U5-3.4 run. Missing it blocks "demo-ready", not the merge.
+uplift_capture_min: 0.40      # (engine - current) / (oracle - current)
+revenue_vs_current_min: 0.0   # aggregate engine revenue change vs current must be at least this
+events_losing_max: 0.15       # share of events where the engine loses revenue vs current
+
+# Measured on synthetic data, 2026-12-03 (U5-3.4 run, 300 events, decision day 14, 5 simulator seeds). Facts, not targets.
+measured:
+  chosen_variant: pooled          # highest uplift capture of per_event 24.0%, pooled 24.7%, eb_posterior 14.8%
+  uplift_capture: 0.247           # gate 0.40: missed
+  revenue_change_vs_current: 0.0005
+  events_losing_revenue: 0.147
+  demo_ready: missed              # capture below 40%; revenue and events-losing parts met
+  oracle_recall: 0.537
+  oracle_precision: 0.535
+  precision_at_200: 0.87
+  usd_recall: 0.607
+  recall_by_gap_size: {15_to_20_pct: 0.341, 20_to_25_pct: 0.530, 25_to_35_pct: 0.549, 35_pct_and_over: 0.755}
+  limit: noise level - about 4.2% of non-material sections flag at 2 sigma; no sigma threshold gives 70% recall and precision

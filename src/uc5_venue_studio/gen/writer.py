@@ -1,7 +1,8 @@
 """Write the UC5 dataset: standard files, a messy client_x copy, and the planted truth; ingest them back with core.reader.
 
 Layout: <out>/ is the standard folder (events.csv, seats.csv, ..., ticketer_export_<event>.csv, one file per event);
-its siblings are client_x/ (messy copy + recipe) and truth/ (pricing_planted.csv, manifest_errors.csv).
+its siblings are client_x/ (messy copy + recipe) and truth/ (planted gaps and scenarios only: pricing_planted.csv,
+manifest_errors.csv, decoys.csv, guardrail_planted.csv). event_context.csv is a standard input file, not truth.
 """
 import re
 import shutil
@@ -20,6 +21,7 @@ TEMPLATES = PKG / "templates"
 MAPPINGS = PKG / "mappings"
 RECIPE = PKG / "gen" / "recipes" / "client_x.yaml"
 SMALL_TABLES = [t for t in TABLES if t not in ("ticketer_export", "resale_snapshots")]   # read with core.reader in the job
+STANDARD_ONLY = ["event_context"]                                                               # an input the pricing team has; no messy copy
 BIG_TABLES = ["resale_snapshots", "ticketer_export"]                                     # loaded with Spark SQL in the job
 
 
@@ -111,8 +113,11 @@ def generate(cfg: dict, out, keep_ticketer: bool = False, limit_events: int | No
     shutil.copyfile(RECIPE, cx / "client_x_recipe.yaml")
     truth.mkdir(parents=True, exist_ok=True)
     ds.pricing_truth.to_csv(truth / "pricing_planted.csv", index=False)
+    ds.pricing_oracle.to_csv(truth / "pricing_oracle.csv", index=False)
     ds.manifest_errors.to_csv(truth / "manifest_errors.csv", index=False)
     ds.decoys.to_csv(truth / "decoys.csv", index=False)
+    ds.guardrails.to_csv(truth / "guardrail_planted.csv", index=False)
+    ds.context.to_csv(std / "event_context.csv", index=False)       # a real input (what is known in advance), not truth
     ds.stats["ticketer_bytes"] = sink.bytes
     ds.stats["messy_ticketer_files"] = sink.n
     return ds

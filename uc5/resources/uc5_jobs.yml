@@ -97,6 +97,11 @@ resources:
     uc5_forecast:
       name: uc5_forecast
       max_concurrent_runs: 1
+      parameters:
+        - name: days_out
+          default: "${var.days_out}"
+        - name: run_ai_forecast
+          default: "${var.run_ai_forecast}"
       environments:
         - environment_key: default
           spec:
@@ -104,6 +109,7 @@ resources:
             dependencies:
               - pyyaml
               - "databricks-sdk>=0.171.0"
+              - mlflow
       tasks:
         - task_key: forecast
           environment_key: default
@@ -116,10 +122,17 @@ resources:
               - ${var.schema}
               - --warehouse-id
               - ${var.warehouse_id}
+              - --days-out
+              - "{{job.parameters.days_out}}"
+              - --run-ai-forecast
+              - "{{job.parameters.run_ai_forecast}}"
 
     uc5_price:
       name: uc5_price
       max_concurrent_runs: 1
+      parameters:
+        - name: days_out
+          default: "${var.days_out}"
       environments:
         - environment_key: default
           spec:
@@ -136,10 +149,15 @@ resources:
               - ${var.catalog}
               - --schema
               - ${var.schema}
+              - --days-out
+              - "{{job.parameters.days_out}}"
 
     uc5_allot:
       name: uc5_allot
       max_concurrent_runs: 1
+      parameters:
+        - name: days_out
+          default: "${var.days_out}"
       environments:
         - environment_key: default
           spec:
@@ -156,6 +174,8 @@ resources:
               - ${var.catalog}
               - --schema
               - ${var.schema}
+              - --days-out
+              - "{{job.parameters.days_out}}"
 
     uc5_score:
       name: uc5_score
@@ -178,3 +198,23 @@ resources:
               - ${var.schema}
               - --volume
               - raw
+
+    uc5_compare_variants:
+      name: uc5_compare_variants
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+      tasks:
+        - task_key: compare
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/uc5_venue_studio/jobs/compare_variants.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${var.schema}

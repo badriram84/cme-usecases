@@ -22,9 +22,13 @@ TICKETER_COLS = ["event_id", "seat_id", "status", "price_level", "face_price", "
                  "is_accessible", "is_companion"]
 ERROR_COLS = ["event_id", "check_code", "section", "row", "seat", "description"]
 DECOY_COLS = ["event_id", "decoy_type", "check_code", "section", "row", "seat", "description"]
-DECOY_TYPES = ["aisle_pair", "release_on_event_day", "pending_then_confirmed", "within_tolerance", "same_seat_number"]
+DECOY_TYPES = ["aisle_pair", "release_on_event_day", "unkill", "within_tolerance", "same_seat_number"]
+GUARDRAIL_COLS = ["event_id", "guardrail", "section", "price_level", "description"]
+GUARDRAIL_TYPES = ["step_cap", "jurisdiction_cap", "deal_floor", "ada_parity"]
+CONTEXT_COLS = ["event_id", "dow", "month", "team_form", "competing", "weather", "artist_tier"]
 CODES = [f"M{j}" for j in range(1, 12)]
 PRICING_COLS = ["event_id", "section", "planted", "magnitude_pct"]
+ORACLE_COLS = ["event_id", "section_id", "face_price", "true_value_price", "gap_pct", "gap_source"]
 
 
 def load_gen_config(path=None, small: bool = False, hard_mode: bool | None = None) -> dict:
@@ -52,6 +56,7 @@ class SeatCtx:
         self.acc = df["is_accessible"].to_numpy(bool)
         self.comp = df["is_companion"].to_numpy(bool)
         self.protected = self.acc | self.comp
+        self.upper = np.array([str(x).startswith("2") for x in df["section"]], bool)
         self.view = df["view_score"].to_numpy(float)
         self.dist = df["distance_score"].to_numpy(float)
         self.blocked = df["blocked"].to_numpy(bool)
@@ -112,6 +117,12 @@ class EventData:
     sold: np.ndarray = None
     face: np.ndarray = None
     clean_sellable: int = 0
+    adj: float = 0.0                # confounder logit adjustment (hard mode)
+    hot: float = 0.0                # event demand above its category mean, incl. confounders
+    p_sell: np.ndarray = None       # per-seat sell probability from the demand model
+    sec_noise: np.ndarray = None
+    lvl_shock: np.ndarray = None
+    shock: np.ndarray = None        # planted price-vs-value gap as a logit shift per section
 
 
 @dataclass
@@ -120,10 +131,16 @@ class Dataset:
     pricing_truth: pd.DataFrame
     manifest_errors: pd.DataFrame
     decoys: pd.DataFrame
+    guardrails: pd.DataFrame
+    context: pd.DataFrame
     seat_maps: dict
     cfg: dict
     ticketer: dict = field(default_factory=dict)
     stats: dict = field(default_factory=dict)
+    pricing_oracle: pd.DataFrame = None
+
+from uc5_venue_studio.gen.demand import seat_logit  # noqa: E402
+from uc5_venue_studio.gen.oracle import pricing_oracle  # noqa: E402
 
 
 # --------------------------------------------------------------------------- schedule
@@ -152,10 +169,12 @@ def _weighted(rng, weights: dict) -> str:
 
 
 # --------------------------------------------------------------------------- per event
-def _price_levels(ed: EventData, cfg: dict) -> None:
+def _price_levels(ed: EventData, cfg: dict, levels_cap: int | None = None) -> None:
     rng, ctx, cat = ed.rng, ed.ctx, ed.ev["category"]
     p = cfg["price"]
     L = int(rng.integers(p["levels"][0], p["levels"][1] + 1))
+    if levels_cap:
+        L = min(L, levels_cap)
     hi = float(rng.uniform(*p["max_price"][cat]))
     lo = float(rng.uniform(*p["min_price"][cat]))
     ed.levels = L
@@ -305,15 +324,19 @@ def _decoys(ed: EventData, cfg: dict, types: set, rows: list) -> None:
             x["release_date"], x["_decoy"] = ev["event_date"], True
             rows.append({"event_id": eid, "decoy_type": "release_on_event_day", "check_code": "M7", "section": x["section"],
                          "row": x["row"], "seat": x["seat_from"], "description": "hold releases on the event day itself (valid)"})
-    if "pending_then_confirmed" in types:
+    if "unkill" in types:
         conf = [k for k in ed.kills if k["status"] == "confirmed" and not k.get("_decoy")]
         if conf:
             k = conf[int(rng.integers(len(conf)))]
-            pend = {**k, "status": "pending", "_decoy": True}
-            ed.kills.insert(ed.kills.index(k), pend)      # the older sheet row comes first; the newer sheet confirms it
-            rows.append({"event_id": eid, "decoy_type": "pending_then_confirmed", "check_code": "M6", "section": k["section"],
-                         "row": k["row"], "seat": k["seat_from"],
-                         "description": "kill was pending, then confirmed in a newer kill sheet; the seats are killed"})
+            i0, i1 = ctx.idx(k["section"], k["row"], k["seat_from"]), ctx.idx(k["section"], k["row"], k["seat_to"])
+            ed.occ[i0:i1 + 1] = 3
+            k["_decoy"] = True
+            ed.kills.append({**k, "status": "released", "_decoy": True})        # the newer kill sheet reverses the kill
+            rel = max(ev["event_date"] - timedelta(days=30), ev["on_sale_date"])
+            ed.holds.append({"event_id": eid, "party": parties[0], **ctx.rng_dict(i0, i1), "release_date": rel,
+                             "accessible_flag": False, "_decoy": True})
+            rows.append({"event_id": eid, "decoy_type": "unkill", "check_code": "M1", "section": k["section"], "row": k["row"],
+                         "seat": k["seat_from"], "description": "kill confirmed, then reversed by a newer kill sheet; the hold on the same seats is valid"})
     if "same_seat_number" in types:
         found = _same_number_ranges(ed, int(rng.integers(3, 7)))
         if found and len(found) == 3:
@@ -332,31 +355,37 @@ def _decoys(ed: EventData, cfg: dict, types: set, rows: list) -> None:
                 row("same_seat_number", code, i, d, seat=int(ctx.seatno[i]))
 
 
-def _sales(ed: EventData, cfg: dict, shock: np.ndarray, kind_sec: np.ndarray) -> pd.DataFrame:
-    """Ticketer frame: statuses from the kill and hold maps, sales by seat value against price, sales curve over time."""
+def _sales(ed: EventData, cfg: dict) -> pd.DataFrame:
+    """Ticketer frame: statuses from the kill and hold maps; each seat sells with a probability from one demand model
+    (event demand + confounders + seat value against price + planted price-vs-value gap + noise); sales curve over time."""
     rng, ctx, ev = ed.rng, ed.ctx, ed.ev
     cat = ev["category"]
     n = ctx.n
+    d, c = cfg["demand"], cfg["curve"]
     face = np.array([ed.level_price[k] for k in range(1, ed.levels + 1)])[ed.level - 1]
     price_pos = 1 - (ed.level - 1) / (ed.levels - 1)
     surplus = ctx.rank - price_pos
-    demand = rng.normal(cfg["demand"]["mean"][cat], cfg["demand"]["sd"])
-    logit = demand + 2.0 * (ctx.rank - 0.5) + 4.0 * surplus + shock[ctx.sec_code] - np.where(ctx.protected, 1.0, 0.0)
-    sold = (ed.occ == 0) & (rng.random(n) < 1 / (1 + np.exp(-logit)))
+    demand = float(rng.normal(d["mean"][cat], d["sd"]))
+    ed.hot = demand - d["mean"][cat] + ed.adj
+    logit = seat_logit(ed, d, demand, surplus)
+    ed.p_sell = 1 / (1 + np.exp(-logit))
+    sold = (ed.occ == 0) & (rng.random(n) < ed.p_sell)
     status = np.where(ed.occ == 1, "killed", np.where(ed.occ == 0, np.where(sold, "sold", "available"),
                                                        np.where(ed.occ == 4, "ops", "held"))).astype(object)
-    # sales curve: front-loaded rush plus a later body; under-priced sections sell out early, over-priced late
+    # sales curve: a rush plus a later body; hotter seats sell earlier; upper-bowl seats later; noise on the whole curve
     m = int(sold.sum())
-    u = rng.random(m)
-    frac = np.where(u < 0.3, rng.beta(1, 10, m), rng.beta(2.2, 1.3, m))
-    k = kind_sec[ctx.sec_code][sold]
-    frac = np.where(k == 1, rng.beta(0.8, 9, m), np.where(k == -1, rng.beta(3, 1.1, m), frac))
+    rush = float(np.clip(rng.normal(c["rush_share"], c["rush_sd"]), 0.05, 0.6))
+    frac = np.where(rng.random(m) < rush, rng.beta(1, 10, m), rng.beta(2.2, 1.3, m))
+    late = ctx.upper[sold] & (rng.random(m) < c["upper_late_share"])
+    frac = np.where(late, rng.beta(3, 1.1, m), frac)
+    warp = np.exp(np.clip(c["warp_adj"] * (logit[sold] - d["mean"][cat]) + rng.normal(0, c["warp_sd"]), -1.0, 1.0))
+    frac = np.clip(frac ** warp, 0.0, 0.9999)
     start = np.datetime64(ev["on_sale_date"]) + np.timedelta64(10, "h")
     window = (ev["event_date"] - ev["on_sale_date"]).days * 86400 - 12 * 3600
     sold_ts = start + (frac * window).astype("timedelta64[s]")
     mix = cfg["channel_mix"][cat]
     chan = rng.choice(list(mix), p=np.array(list(mix.values())) / sum(mix.values()), size=m)
-    disc = np.array([cfg["channel_discount"][c] for c in chan])
+    disc = np.array([cfg["channel_discount"][x] for x in chan])
     sold_price = np.full(n, np.nan)
     sold_price[sold] = np.round(face[sold] * (1 - disc), 2)
     sold_at = np.full(n, None, dtype=object)
@@ -371,32 +400,29 @@ def _sales(ed: EventData, cfg: dict, shock: np.ndarray, kind_sec: np.ndarray) ->
                          "is_accessible": ctx.acc, "is_companion": ctx.comp})
 
 
-def _resale(ed: EventData, cfg: dict, kind_sec: np.ndarray, mag_sec: np.ndarray) -> pd.DataFrame:
+def _resale(ed: EventData, cfg: dict) -> pd.DataFrame:
+    """Resale asking prices from the same demand model as primary sales: a premium that grows with the section's expected
+    sell-through, the event's demand and noise. The planted over/under is not used here."""
     rng, ctx, ev = ed.rng, ed.ctx, ed.ev
     rs = cfg["resale"]
     n_sold = pd.Series(ed.sold).groupby(ctx.sec_code).sum().to_numpy()
-    n_free = pd.Series(ed.occ == 0).groupby(ctx.sec_code).sum().to_numpy()
     # resale is quoted against the face price of the seats that can be bought (not killed, held, operational or accessible)
     buyable = (ed.occ == 0) & ~ctx.protected
     face_mean = pd.Series(np.where(buyable, ed.face, np.nan)).groupby(ctx.sec_code).mean()         .fillna(pd.Series(ed.face).groupby(ctx.sec_code).mean()).to_numpy()
+    st = pd.Series(np.where(buyable, ed.p_sell, np.nan)).groupby(ctx.sec_code).mean().fillna(0.0).to_numpy()
+    ev_noise = float(rng.normal(0, rs["event_noise"]))
     rows = []
     for c, sec in enumerate(ctx.sections):
         if n_sold[c] < rs["min_sold"]:
             continue
-        st = n_sold[c] / max(n_free[c], 1)
-        k, mag = kind_sec[c], mag_sec[c] / 100.0
-        base = float(np.clip(0.30 * (st - 0.6) + rng.normal(0, 0.03), -0.10, 0.15))
-        if k == 0:
-            prem = base                                              # fair: near face
-        elif k == -1:
-            prem = -mag * rng.uniform(0.8, 1.2)                      # over-priced: resale below face
-        else:
-            prem = 0.10 + 1.5 * mag * rng.uniform(0.8, 1.2)          # under-priced: resale well above face
+        prem = (rs["slope"] * (st[c] - rs["pivot"]) + rs["scarcity"] * max(0.0, st[c] - rs["scarcity_from"])
+                + rs["adj_k"] * ed.hot + ev_noise + rng.normal(0, rs["section_noise"]))
+        prem = float(np.clip(prem, *rs["clip"]))
         sold_rows = ctx.row[(ctx.sec_code == c) & ed.sold]
-        for d in range(rs["days"], 0, -1):
-            ramp = 0.8 + 0.4 * (rs["days"] - d) / max(rs["days"] - 1, 1)
-            price = face_mean[c] * (1 + prem * ramp + rng.normal(0, 0.02))
-            ts = pd.Timestamp(ev["event_date"]) - pd.Timedelta(days=d) + pd.Timedelta(hours=8)
+        for dd in range(rs["days"], 0, -1):
+            ramp = 0.8 + 0.4 * (rs["days"] - dd) / max(rs["days"] - 1, 1)
+            price = face_mean[c] * (1 + prem * ramp + rng.normal(0, rs["daily_noise"]))
+            ts = pd.Timestamp(ev["event_date"]) - pd.Timedelta(days=dd) + pd.Timedelta(hours=8)
             rows.append((ev["event_id"], ts, sec, sold_rows[int(rng.integers(len(sold_rows)))],
                          round(max(price, 1.0), 2), int(rng.integers(1, 7))))
     return pd.DataFrame(rows, columns=["event_id", "snapshot_at", "section", "row", "price", "quantity"])
@@ -408,11 +434,87 @@ def clean_sellable(ed: EventData) -> int:
     return int(ed.ctx.n - (o == 1).sum() - p.sum() - (o == 2).sum() - ((o == 3) & ~p).sum() - ((o == 4) & ~p).sum())
 
 
+def _guardrails(ed: EventData, cfg: dict, types: set, grng, kind, mag, pricing_rows: list, rows: list) -> None:
+    """Hard mode: plant guardrail scenarios (truth/guardrail_planted.csv). Section scenarios are also pricing gaps in the truth."""
+    g = cfg["guardrail_scenarios"]
+    ctx, ev = ed.ctx, ed.ev
+    eid = ev["event_id"]
+    free = [c for c in range(len(ctx.sections)) if kind[c] == 0]
+
+    def plant(c: int, under: bool, m: float, code: str, desc: str) -> None:
+        kind[c], mag[c] = (1 if under else -1), m
+        pricing_rows.append({"event_id": eid, "section": ctx.sections[c], "planted": "under" if under else "over", "magnitude_pct": m})
+        rows.append({"event_id": eid, "guardrail": code, "section": ctx.sections[c], "price_level": None, "description": desc})
+        free.remove(c)
+
+    def pick(k: int, cand: list) -> list:
+        return [int(x) for x in grng.choice(cand, size=min(k, len(cand)), replace=False)] if cand else []
+
+    done = len({r["event_id"] for r in rows if r["guardrail"] == "step_cap"})
+    if "step_cap" in types and done < cfg.get("_scenarios", 10 ** 9):
+        # only sections with enough seats left unsold, at the expected demand and with the planted gap, for a price move to apply
+        lo, hi = g["step_cap"]["magnitude_pct"]
+        need = g["step_cap"]["eligibility"]["min_unsold_seats"]
+        d, cat = cfg["demand"], ev["category"]
+        base = d["mean"][cat] + ed.adj + 2.0 * (ctx.rank - 0.5) + d["elasticity"] * (ctx.rank - (1 - (ed.level - 1) / (ed.levels - 1)))             - np.where(ctx.protected, 1.0, 0.0) - d["upper_bowl"] * ctx.upper
+        sellable = ~ctx.protected
+        chosen = 0
+        for c in pick(len(free), free):
+            if chosen >= g["step_cap"]["sections"]:
+                break
+            m = round(float(grng.uniform(lo, hi)), 1)
+            in_c = (ctx.sec_code == c) & sellable
+            p_bar = float((1 / (1 + np.exp(-(base[in_c] + d["elasticity"] * np.log1p(m / 100.0))))).mean()) if in_c.any() else 1.0
+            if in_c.sum() * (1 - p_bar) >= need:
+                plant(c, True, m, "step_cap", f"section so under-priced the wanted rise is above the step cap; about {in_c.sum() * (1 - p_bar):.0f} seats left unsold")
+                chosen += 1
+    if "jurisdiction_cap" in types:
+        ev["state"] = g["jurisdiction_cap"]["state"]
+        lo, hi = g["jurisdiction_cap"]["magnitude_pct"]
+        for c in pick(g["jurisdiction_cap"]["sections"], free):
+            plant(c, True, round(float(grng.uniform(lo, hi)), 1), "jurisdiction_cap",
+                  f"under-priced section in {ev['state']}, where the markup cap is below the wanted rise")
+    if "deal_floor" in types:
+        # the cheapest level sits at the deal-sheet minimum price: over-price the sections that hold most of its seats, so the
+        # level's recommended price would fall below the minimum unless the guardrail holds it
+        lo, hi = g["deal_floor"]["magnitude_pct"]
+        top = ed.levels
+        cnt = pd.Series(ed.level == top).groupby(ctx.sec_code).sum().to_numpy()
+        total, cum, chosen = max(int(cnt.sum()), 1), 0, []
+        for c in np.argsort(-cnt, kind="stable"):
+            if cnt[c] <= 0 or kind[c] != 0:
+                continue
+            chosen.append(int(c))
+            cum += cnt[c]
+            if cum >= g["deal_floor"]["level_share"] * total or len(chosen) >= g["deal_floor"]["max_sections"]:
+                break
+        for c in chosen:
+            plant(c, False, round(float(grng.uniform(lo, hi)), 1), "deal_floor_section", "over-priced as part of the deal_floor scenario")
+        for r in rows:         # the over-priced sections are part of this scenario: the score keeps them out of the pricing suite
+            if r["guardrail"] == "deal_floor_section":
+                r.update(guardrail="deal_floor", price_level=top)
+        rows.append({"event_id": eid, "guardrail": "deal_floor", "section": "", "price_level": top,
+                     "description": f"sections holding {cum / total:.0%} of the cheapest level's seats are over-priced; a cut would take level "
+                                    f"{top} below the deal-sheet minimum price"})
+    if "ada_parity" in types:
+        L = ed.levels
+        k = int(grng.integers(2, L - 1))
+        gap = float(grng.uniform(*g["ada_parity"]["gap_pct"])) / 100.0
+        ed.level_price[k + 1] = round(ed.level_price[k] * (1 - gap), 2)
+        ed.lvl_shock = np.zeros(L)
+        ed.lvl_shock[k - 1], ed.lvl_shock[k] = -g["ada_parity"]["level_shock"], g["ada_parity"]["level_shock"]
+        rows.append({"event_id": eid, "guardrail": "ada_parity", "section": "", "price_level": k + 1,
+                     "description": f"levels {k} and {k + 1} are priced {gap * 100:.1f}% apart; level {k} is cold and level {k + 1} hot, "
+                                    f"so raising level {k + 1} and cutting level {k} would put the cheaper level above the dearer one"})
+
+
 def gen_event(i: int, ev: dict, ctx: SeatCtx, cfg: dict, codes: set, pricing_rows: list, decoy_types: set = frozenset(),
-              decoy_rows: list | None = None) -> EventData:
+              decoy_rows: list | None = None, context: dict | None = None, gr_types: set = frozenset(),
+              gr_rows: list | None = None, oracle_rows: list | None = None) -> EventData:
     rng = np.random.default_rng([cfg["seed"], 1000 + i])
     ed = EventData(ev=ev, ctx=ctx, rng=rng)
     ed.occ = np.zeros(ctx.n, np.int8)
+    ed.adj = float(context["demand_adj"]) if context else 0.0
     pp = cfg["planted_pricing"]
     prng = np.random.default_rng([cfg["seed"], 3, i])
     kind_sec = np.zeros(len(ctx.sections), np.int64)    # 1 under-priced, -1 over-priced
@@ -424,15 +526,23 @@ def gen_event(i: int, ev: dict, ctx: SeatCtx, cfg: dict, codes: set, pricing_row
             kind_sec[c], mag_sec[c] = (1 if under else -1), round(float(prng.uniform(lo, hi)), 1)
             pricing_rows.append({"event_id": ev["event_id"], "section": sec, "planted": "under" if under else "over",
                                  "magnitude_pct": mag_sec[c]})
-    shock = np.where(kind_sec == 1, 1.5 + 0.08 * mag_sec, np.where(kind_sec == -1, -(1.0 + 0.06 * mag_sec), 0.0))
-    _price_levels(ed, cfg)
+    _price_levels(ed, cfg, levels_cap=6 if {"ada_parity", "deal_floor"} & set(gr_types) else None)
+    if gr_types:
+        _guardrails(ed, cfg, gr_types, np.random.default_rng([cfg["seed"], 31, i]), kind_sec, mag_sec, pricing_rows,
+                    gr_rows if gr_rows is not None else [])
+    # the planted gap is a price-vs-value gap: fair price = face * (1 + m) (under) or face / (1 + m) (over); the demand model
+    # responds through the price elasticity, like it does for every seat
+    ed.shock = cfg["demand"]["elasticity"] * np.log1p(mag_sec / 100.0) * kind_sec
     _kills(ed, cfg, force_pending="M6" in codes)
     _holds(ed, cfg, force_ada_hold=bool({"M9", "M11"} & codes))
     _ops_seats(ed, cfg)
     if decoy_types:
         _decoys(ed, cfg, decoy_types, decoy_rows if decoy_rows is not None else [])
-    ed.ticketer = _sales(ed, cfg, shock, kind_sec)
-    ed.resale = _resale(ed, cfg, kind_sec, mag_sec)
+    ed.sec_noise = rng.normal(0, cfg["demand"]["section_noise"], len(ctx.sections))
+    ed.ticketer = _sales(ed, cfg)
+    if oracle_rows is not None:
+        oracle_rows += pricing_oracle(ed, cfg, kind_sec)
+    ed.resale = _resale(ed, cfg)
     sellable = clean_sellable(ed)
     noise = cfg["deal_noise_pct"] / 100.0
     lp = ed.level_price
@@ -449,6 +559,68 @@ def gen_event(i: int, ev: dict, ctx: SeatCtx, cfg: dict, codes: set, pricing_row
                "scale_levels": ed.levels, "min_price": min(lp.values()), "max_price": max(lp.values())}
     ed.clean_sellable = sellable
     return ed
+
+
+def event_context(cfg: dict, events: list[dict]) -> dict[str, dict]:
+    """Hard-mode confounders per event: day of week, month, team form (win-rate series, sports), competing events in the city,
+    weather flags, artist tier (concerts). `demand_adj` is their sum as a logit shift; it is 0 when hard mode is off."""
+    cc = cfg["confounders"]
+    hard = bool(cfg.get("hard_mode"))
+    rng = np.random.default_rng([cfg["seed"], 21])
+    days = list(pd.date_range(cfg["season"]["start"], cfg["season"]["end"]).date)
+    comp = {days[int(i)] for i in rng.choice(len(days), size=cc["competing_events"]["dates"], replace=False)}
+    tf = cc["team_form"]
+    form: dict[int, float] = {}
+    for cat in ("basketball", "hockey"):
+        p, results = tf["mean_p"], []
+        for i in [k for k, e in enumerate(events) if e["category"] == cat]:
+            p = float(np.clip(p + 0.15 * (tf["mean_p"] - p) + rng.normal(0, tf["sd_p"] * 0.5), 0.25, 0.8))
+            hist = results[-tf["window"]:]
+            form[i] = float(np.mean(hist)) if len(hist) >= 3 else 0.5
+            results.append(bool(rng.random() < p))
+    tiers = cc["artist_tier"]["share"]
+    out = {}
+    for i, e in enumerate(events):
+        d, cat = e["event_date"], e["category"]
+        dow = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"][d.weekday()]
+        month = np.cos(2 * np.pi * (d.month - cc["month_peak"][cat]) / 12) * cc["month_amp"][cat]
+        near = any(abs((d - c).days) <= 1 for c in comp)
+        weather = bool(rng.random() < cc["weather"]["share"])
+        tier = _weighted(rng, tiers) if cat == "concert" else ""
+        parts = {"dow": cc["dow"][dow], "month": float(month), "form": tf["k"] * (form[i] - 0.5) if i in form else 0.0,
+                 "competing": cc["competing_events"]["effect"] if near else 0.0,
+                 "weather": cc["weather"]["effect"] if weather else 0.0, "tier": cc["artist_tier"]["effect"][tier] if tier else 0.0}
+        out[e["event_id"]] = {"event_id": e["event_id"], "dow": dow, "month": d.month, "team_form": form.get(i),
+                              "competing": near, "weather": weather, "artist_tier": tier,
+                              "demand_adj": float(sum(parts.values())) if hard else 0.0}
+    return out
+
+
+def scenario_count(cfg: dict, n_events: int) -> int:
+    g = cfg["guardrail_scenarios"]
+    return min(n_events, max(g["min"], int(round(n_events * g["per_type_pct"] / 100))))
+
+
+def assign_guardrails(cfg: dict, n_events: int) -> dict[int, set]:
+    """Which events get which guardrail scenario (hard mode): per_type_pct of events each (at least `min`)."""
+    if not cfg.get("hard_mode"):
+        return {}
+    g = cfg["guardrail_scenarios"]
+    rng = np.random.default_rng([cfg["seed"], 32])
+    k = scenario_count(cfg, n_events)
+    out: dict[int, set] = {}
+    free = list(range(n_events))
+    for t in GUARDRAIL_TYPES:                      # one scenario per event, so a scenario never hides another
+        # step_cap needs a section with seats left unsold (see eligibility): more candidate events than scenarios, the first k
+        # events (in date order) that have an eligible section get one
+        n_pick = k
+        if t == "step_cap":                          # leave k events for each of the other types
+            n_pick = max(k, min(k * int(g["step_cap"].get("candidate_factor", 1)), len(free) - k * (len(GUARDRAIL_TYPES) - 1)))
+        pick = [int(x) for x in rng.choice(free, size=min(n_pick, len(free)), replace=False)]
+        for i in pick:
+            out[i] = {t}
+        free = [i for i in free if i not in pick]
+    return out
 
 
 def assign_codes(cfg: dict, n_events: int) -> dict[int, set]:
@@ -493,9 +665,9 @@ def assign_decoys(cfg: dict, n_events: int, codes: dict) -> dict[int, set]:
     h = cfg["hard"]
     rng = np.random.default_rng([cfg["seed"], 6])
     k = min(n_events, max(h["decoy_min"], int(round(n_events * h["decoy_pct"] / 100))))
-    clash = {"release_on_event_day": "M7", "within_tolerance": "M8", "pending_then_confirmed": "M6"}
+    clash = {"release_on_event_day": "M7", "within_tolerance": "M8", "unkill": "M1"}
     out: dict[int, set] = {}
-    for t in ("release_on_event_day", "pending_then_confirmed", "within_tolerance", "same_seat_number"):
+    for t in ("release_on_event_day", "unkill", "within_tolerance", "same_seat_number"):
         ok = [i for i in range(n_events) if clash.get(t) not in codes.get(i, set())]
         for i in rng.choice(ok, size=min(k, len(ok)), replace=False).tolist():
             out.setdefault(int(i), set()).add(t)
@@ -523,12 +695,15 @@ def build_dataset(cfg: dict, ticketer_sink=None, keep_ticketer: bool = False, li
     codes = assign_codes(cfg, len(events))
     coupled = coupled_events(cfg, len(events))
     decoy_types = assign_decoys(cfg, len(events), codes)
-    pricing_rows, err_rows, decoy_rows = [], [], []
+    context = event_context(cfg, events)
+    gr_types = assign_guardrails(cfg, len(events))
+    cfg = {**cfg, "_scenarios": scenario_count(cfg, len(events))}       # step_cap stops at this many events
+    pricing_rows, err_rows, decoy_rows, gr_rows, oracle_rows = [], [], [], [], []
     kills, holds, deals, resales = [], [], [], []
     kept, tick_rows = {}, 0
     for i, ev in enumerate(events):
         ed = gen_event(i, ev, ctxs[ev["configuration_id"]], cfg, codes.get(i, set()), pricing_rows,
-                       decoy_types.get(i, set()), decoy_rows)
+                       decoy_types.get(i, set()), decoy_rows, context[ev["event_id"]], gr_types.get(i, set()), gr_rows, oracle_rows)
         ed.coupled = i in coupled
         err_rows += plant_errors(ed, cfg, sorted(codes.get(i, set()), key=lambda c: int(c[1:])), i)
         decoy_rows += aisle_decoys(ed, ctxs[ev["configuration_id"]]) if cfg.get("hard_mode") else []
@@ -553,9 +728,12 @@ def build_dataset(cfg: dict, ticketer_sink=None, keep_ticketer: bool = False, li
     errors = pd.DataFrame(err_rows, columns=ERROR_COLS)
     decoys = pd.DataFrame(decoy_rows, columns=DECOY_COLS)
     pricing = pd.DataFrame(pricing_rows, columns=PRICING_COLS)
-    stats = {"rows": {**{k: len(v) for k, v in tables.items()}, "ticketer_export": tick_rows},
+    guardrails = pd.DataFrame(gr_rows, columns=GUARDRAIL_COLS)
+    ctx_df = pd.DataFrame(list(context.values()), columns=CONTEXT_COLS)   # demand_adj stays inside the generator
+    stats = {"rows": {**{k: len(v) for k, v in tables.items()}, "ticketer_export": tick_rows, "event_context": len(ctx_df)},
              "events_by_category": tables["events"]["category"].value_counts().to_dict(),
              "manifest_errors_by_code": errors["check_code"].value_counts().to_dict(),
              "decoys_by_type": decoys["decoy_type"].value_counts().to_dict(),
-             "pricing_pairs": len(pricing)}
-    return Dataset(tables, pricing, errors, decoys, maps, cfg, kept, stats)
+             "pricing_pairs": len(pricing), "guardrails_by_type": guardrails["guardrail"].value_counts().to_dict()}
+    return Dataset(tables, pricing, errors, decoys, guardrails, ctx_df, maps, cfg, kept, stats,
+                   pd.DataFrame(oracle_rows, columns=ORACLE_COLS))

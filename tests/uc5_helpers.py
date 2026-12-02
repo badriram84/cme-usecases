@@ -58,6 +58,6 @@ def section_inputs(ds, pace: pd.DataFrame, days_out: int, w=(0.6, 0.4)) -> pd.Da
     p["state"] = p["event_id"].map(ev["state"])
     p["deal_min_price"] = p["event_id"].map(deals["min_price"]).astype(float)
     p["deal_max_price"] = p["event_id"].map(deals["max_price"]).astype(float)
-    p["markup_cap_pct"], p["fee_cap_pct"] = 20.0, 10.0          # NC example rows (config/uc5/jurisdictions.yaml)
+    p["markup_cap_pct"], p["fee_cap_pct"] = 20.0, 10.0          # JUR-B example rows (config/uc5/jurisdictions.yaml)
     h = ds.tables["holds"].groupby(["event_id", "section"], as_index=False)["release_date"].min().rename(columns={"release_date": "first_release"})
     return p.merge(h, on=["event_id", "section"], how="left").drop(columns=["configuration_id"])
