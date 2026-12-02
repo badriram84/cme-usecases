@@ -66,7 +66,6 @@ resources:
               - ${var.uc1_schema}
               - --volume
               - raw
-              - --small
 
     uc1_build:
       name: uc1_build
@@ -87,6 +86,8 @@ resources:
               - ${var.catalog}
               - --schema
               - ${var.uc1_schema}
+              - --as-of-date
+              - ${var.as_of_date}
 
     uc1_score:
       name: uc1_score

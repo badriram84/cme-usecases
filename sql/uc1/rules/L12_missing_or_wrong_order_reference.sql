@@ -3,12 +3,13 @@
 -- reference text when it starts with a real order id); the candidate lines are that order's lines in the invoice month with no matched usage
 -- invoice line. One candidate whose contract amount equals the invoiced amount wins (confidence 0.95); else a single remaining
 -- candidate (0.8); else the finding is written without an order line (0.5). Band is red: the whole invoiced amount is unattributed.
+-- inferred_match is true when the order line was picked by elimination (a line id was chosen), so the review queue can show it.
 -- Placeholders: ${catalog}, ${schema}.
 
 DELETE FROM ${catalog}.${schema}.gold_gap_findings WHERE gap_code = 'L12';
 
 INSERT INTO ${catalog}.${schema}.gold_gap_findings
-  (finding_id, order_line_id, invoice_period, gap_code, gap_amt, evidence, band, confidence, created_at)
+  (finding_id, order_line_id, invoice_period, gap_code, gap_amt, evidence, band, confidence, created_at, inferred_match)
 WITH u AS (
   SELECT invoice_id, invoice_line_id, ref_order_line_id, match_status, trunc(period_start, 'MM') AS ms, billed_amount
   FROM m_invoice_lines WHERE match_status <> 'matched' AND billed_units IS NOT NULL
@@ -46,5 +47,5 @@ SELECT concat('L12-', invoice_line_id), line_id, ms, 'L12',
        CAST(billed_amount AS DECIMAL(18,2)),
        to_json(named_struct('invoice_id', invoice_id, 'invoice_line_id', invoice_line_id, 'reference', ref_order_line_id,
                             'reason', match_status, 'order_id', order_id, 'candidates', n_cand, 'amount_matches', n_amt)),
-       'red', conf, current_timestamp()
+       'red', conf, current_timestamp(), line_id IS NOT NULL
 FROM pick;

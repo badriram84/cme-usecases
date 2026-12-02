@@ -3,6 +3,7 @@
 -- Placeholders ${catalog} and ${schema} are substituted by the uc1_build job. All money is DECIMAL(18,2).
 -- Booked units for a month: spot lines pro-rate by flight days (days in month / flight days); impression lines
 -- commit the same units every flight month, so they pro-rate by the share of each month covered by the flight.
+-- 3P lines bill on measured impressions, or on measured minus IVT when ${billable_basis_3p} = measured_net_ivt (config/uc1/tolerance_bands.yaml).
 -- Rate maths: net_unit = gross_rate (per 1000 when cpm) x (1 - commission%).
 
 CREATE OR REPLACE TEMP VIEW l_flight_months AS
@@ -121,12 +122,15 @@ u AS (
   WHERE COALESCE(p1.served_units, d3.measured_units, sp.served_units) IS NOT NULL OR i.order_line_id IS NOT NULL
 )
 SELECT u.*,
-       CASE u.billing_basis WHEN '1p' THEN u.served_units WHEN '3p' THEN u.measured_units ELSE u.booked_units END AS basis_units,
+       CASE u.billing_basis WHEN '1p' THEN u.served_units
+                            WHEN '3p' THEN u.measured_units - CASE WHEN '${billable_basis_3p}' = 'measured_net_ivt' THEN COALESCE(u.ivt_units, 0) ELSE 0 END
+                            ELSE u.booked_units END AS basis_units,
        CAST(ROUND(u.booked_units * u.net_unit, 2) AS DECIMAL(18,2)) AS booked_amt,
        CAST(ROUND(u.served_units * u.net_unit, 2) AS DECIMAL(18,2)) AS served_amt,
        CAST(ROUND((u.measured_units - u.ivt_units) * u.net_unit, 2) AS DECIMAL(18,2)) AS verified_amt,
-       CAST(ROUND((CASE u.billing_basis WHEN '1p' THEN u.served_units WHEN '3p' THEN u.measured_units
-                   ELSE u.booked_units END) * u.net_unit, 2) AS DECIMAL(18,2)) AS basis_amt
+       CAST(ROUND((CASE u.billing_basis WHEN '1p' THEN u.served_units
+                        WHEN '3p' THEN u.measured_units - CASE WHEN '${billable_basis_3p}' = 'measured_net_ivt' THEN COALESCE(u.ivt_units, 0) ELSE 0 END
+                        ELSE u.booked_units END) * u.net_unit, 2) AS DECIMAL(18,2)) AS basis_amt
 FROM u;
 
 INSERT OVERWRITE ${catalog}.${schema}.gold_revenue_ledger

@@ -11,7 +11,7 @@ from uc1_ad_revenue.gen.model import TABLES, TRUTH_COLUMNS, build_dataset, load_
 from uc1_ad_revenue.gen.writer import MAPPINGS, TEMPLATES, ingest_set, write_all
 
 ROOT = Path(__file__).resolve().parents[1]
-CODES = {"L1", "L2", "L3", "L4", "L6", "L10", "L11", "L12", "overpaid"}
+CODES = {"L1", "L2", "L3", "L4", "L6", "L10", "L11", "L12", "overpaid", "underpaid"}
 
 
 @pytest.fixture(scope="module")
@@ -47,7 +47,7 @@ def test_row_counts_within_10_percent(small):
 
 def test_planted_total_is_3_to_5_percent_of_billings(small):
     tf = small.truth.to_frame()
-    gaps = tf[tf["gap_code"] != "overpaid"]["expected_gap_amt"].sum()
+    gaps = tf[~tf["gap_code"].isin(["overpaid", "underpaid"])]["expected_gap_amt"].sum()
     billed = small.tables["invoices"]["billed_amount"].sum()
     assert 3.0 <= 100 * gaps / billed <= 5.0, 100 * gaps / billed
     assert abs(100 * gaps / billed - small.stats["planted_pct"]) < 0.01
@@ -84,7 +84,14 @@ def test_normal_noise_and_planted_signals(small):
     billed = inv.groupby("invoice_id")["billed_amount"].sum().round(2)
     paid = small.tables["payments"].groupby("remittance_invoice_id")["amount"].sum().round(2)
     diff = (paid - billed).round(2)
-    assert (diff >= 0).all() and (diff > 0).sum() == (tf["gap_code"] == "overpaid").sum()
+    assert (diff > 0).sum() == (tf["gap_code"] == "overpaid").sum()
+    # underpaid: 3-5 invoices paid short, each outside tolerance (more than the 0.5% / $1 billed_vs_billable green band)
+    under = tf[tf["gap_code"] == "underpaid"]
+    assert 3 <= len(under) <= 5 and (diff < 0).sum() == len(under)
+    short = (-diff[diff < 0])
+    pct = short / billed[short.index] * 100
+    assert (short > 1.0).all() and (pct > 0.5).all()
+    assert sorted(short.round(2)) == sorted(under["expected_gap_amt"].round(2))
 
 
 def test_files_written(written, small):

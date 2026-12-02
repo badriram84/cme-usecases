@@ -1,10 +1,10 @@
 -- 30_priority: priority_score = gap_amt x recoverability x confidence, then copy each line-month's top finding onto the ledger.
 -- Recoverability is the share of a gap still realistically recoverable by age (config/uc1/tolerance_bands.yaml); age = days from the end
--- of the invoice month to the data cut-off (latest payment date). Overpaid is never recoverable: factor 0, recoverable amount 0.
--- Placeholders ${catalog}, ${schema}, ${rec_d1}, ${rec_f1}, ${rec_d2}, ${rec_f2}, ${rec_d3}, ${rec_f3}, ${rec_f4} are substituted by the uc1_build job.
+-- of the invoice month to the as-of date (job parameter as_of_date; default = latest payment date in the data). Overpaid is never recoverable: factor 0, recoverable amount 0.
+-- Placeholders ${catalog}, ${schema}, ${rec_d1}, ${rec_f1}, ${rec_d2}, ${rec_f2}, ${rec_d3}, ${rec_f3}, ${rec_f4}, ${as_of_date} are substituted by the uc1_build job.
 
 CREATE OR REPLACE VIEW ${catalog}.${schema}.gold_findings_priority AS
-SELECT finding_id, order_line_id, invoice_period, gap_code, band, gap_amt, confidence, age_days, recoverability,
+SELECT finding_id, order_line_id, invoice_period, gap_code, band, gap_amt, confidence, COALESCE(inferred_match, false) AS inferred_match, age_days, recoverability,
        CAST(ROUND(CAST(gap_amt AS DOUBLE) * recoverability, 2) AS DECIMAL(18,2)) AS recoverable_amt,
        CAST(gap_amt AS DOUBLE) * recoverability * confidence AS priority_score,
        CASE gap_code
@@ -16,6 +16,7 @@ SELECT finding_id, order_line_id, invoice_period, gap_code, band, gap_amt, confi
          WHEN 'L10' THEN 'Cancelled inside the notice period and the cancellation fee was not billed'
          WHEN 'L11' THEN 'Invoice applied a different rate or commission than the order'
          WHEN 'L12' THEN 'Invoice line has a missing or wrong order reference'
+         WHEN 'underpaid' THEN 'Customer paid less than was billed; the shortfall is recoverable'
          WHEN 'overpaid' THEN 'Customer paid more than was billed; not recoverable, refund or credit due'
          ELSE gap_code END AS gap_reason
 FROM (
@@ -27,7 +28,8 @@ FROM (
               ELSE ${rec_f4} END AS recoverability
   FROM (SELECT f.*, datediff(c.as_of, last_day(f.invoice_period)) AS age_days
         FROM ${catalog}.${schema}.gold_gap_findings f
-        CROSS JOIN (SELECT MAX(payment_date) AS as_of FROM ${catalog}.${schema}.silver_payments) c) x
+        CROSS JOIN (SELECT CASE WHEN '${as_of_date}' = 'latest' THEN MAX(payment_date) ELSE CAST('${as_of_date}' AS DATE) END AS as_of
+                    FROM ${catalog}.${schema}.silver_payments) c) x
 );
 
 MERGE INTO ${catalog}.${schema}.gold_revenue_ledger t

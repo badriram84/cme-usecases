@@ -8,7 +8,7 @@ from core.sqlrun import load_statements
 from uc1_ad_revenue.jobs import build, score
 
 ROOT = Path(__file__).resolve().parents[1]
-VALUES = {"catalog": "c", "schema": "s", **build.band_params()}
+VALUES = {"catalog": "c", "schema": "s", "as_of_date": "latest", **build.band_params()}
 
 
 def test_band_params_come_from_the_yaml():
@@ -34,7 +34,7 @@ def test_every_sql_file_renders_and_splits():
 
 def test_one_rule_file_per_code():
     names = {f.name.split("_")[0] for f in (ROOT / "sql/uc1/rules").glob("*.sql")}
-    assert names == {"L01", "L02", "L03", "L04", "L06", "L10", "L11", "L12", "L99"}
+    assert names == {"L01", "L02", "L03", "L04", "L06", "L10", "L11", "L12", "L98", "L99"}
 
 
 def test_rules_never_write_green_and_have_no_hardcoded_thresholds():
@@ -73,3 +73,68 @@ def test_score_rows_and_targets():
     assert all_[1:4] == (3, 4, 3) and all_[4] == 1.0 and all_[5] == 0.75
     assert not score.targets_met(overall)
     assert score.targets_met({"recall": 0.95, "precision": 0.85})
+
+
+# ---- U1-2.1 -----------------------------------------------------------------------------------------------------
+
+def test_as_of_date_param():
+    assert build.normalize_as_of(None) == build.normalize_as_of("") == build.normalize_as_of("Latest") == "latest"
+    assert build.normalize_as_of("2027-04-15") == "2027-04-15"
+    with pytest.raises(ValueError):
+        build.normalize_as_of("15/04/2027")
+    sql = load_statements(ROOT / "sql/uc1/transform/30_priority.sql", {**VALUES, "as_of_date": "2027-04-15"})[0]
+    assert "'2027-04-15' = 'latest'" in sql and "MAX(payment_date)" in sql   # default path still uses the data
+    res = (ROOT / "resources/uc1_jobs.yml").read_text(encoding="utf-8")
+    assert "--as-of-date" in res and "${var.as_of_date}" in res
+
+
+@pytest.mark.parametrize("setting", ["measured", "measured_net_ivt"])
+def test_billable_basis_3p_setting(tmp_path, setting):
+    text = (ROOT / "config/uc1/tolerance_bands.yaml").read_text(encoding="utf-8")
+    assert "billable_basis_3p: measured\n" in text.replace("\r\n", "\n")   # default matches the generator
+    cfg = tmp_path / "bands.yaml"
+    cfg.write_text(text.replace("billable_basis_3p: measured", f"billable_basis_3p: {setting}"), encoding="utf-8")
+    p = build.band_params(cfg)
+    assert p["billable_basis_3p"] == setting
+    stmts = load_statements(ROOT / "sql/uc1/transform/20_ledger.sql", {"catalog": "c", "schema": "s", "billable_basis_3p": setting})
+    lp = next(s for s in stmts if "TEMP VIEW l_parts" in s)
+    assert f"'{setting}' = 'measured_net_ivt'" in lp and "u.measured_units - CASE" in lp
+    assert f"'{setting}' = 'measured_net_ivt'" in lp.split("AS basis_units")[0] and "AS basis_amt" in lp
+
+
+def test_billable_basis_3p_rejects_unknown(tmp_path):
+    text = (ROOT / "config/uc1/tolerance_bands.yaml").read_text(encoding="utf-8")
+    cfg = tmp_path / "bands.yaml"
+    cfg.write_text(text.replace("billable_basis_3p: measured", "billable_basis_3p: gross"), encoding="utf-8")
+    with pytest.raises(ValueError):
+        build.band_params(cfg)
+
+
+def test_underpaid_rule_and_constraints():
+    rule = (ROOT / "sql/uc1/rules/L98_underpaid.sql").read_text(encoding="utf-8")
+    assert "gap_code = 'underpaid'" in rule and "${paid_amber_max_pct}" in rule and "'green'" not in rule
+    assert build.band_params()["paid_amber_max_pct"] == 1
+    ddl = (ROOT / "sql/uc1/ddl/96_underpaid_and_inferred_match.sql").read_text(encoding="utf-8")
+    assert "'underpaid'" in ddl and "DROP TABLE" not in ddl.upper() and "inferred_match BOOLEAN" in ddl
+    prio = (ROOT / "sql/uc1/transform/30_priority.sql").read_text(encoding="utf-8")
+    assert "WHEN x.band = 'overpaid' THEN 0.0" in prio   # underpaid is aged like any gap, so it adds to recoverable
+
+
+def test_l12_sets_inferred_match():
+    text = (ROOT / "sql/uc1/rules/L12_missing_or_wrong_order_reference.sql").read_text(encoding="utf-8")
+    assert "created_at, inferred_match)" in text and "line_id IS NOT NULL" in text
+
+
+def test_score_job_exits_nonzero_when_targets_missed(monkeypatch):
+    import sys
+    import types
+    monkeypatch.setattr(score, "run", lambda *a, **k: False)
+    fake = types.SimpleNamespace(SparkSession=types.SimpleNamespace(builder=types.SimpleNamespace(getOrCreate=lambda: None)))
+    monkeypatch.setitem(sys.modules, "pyspark", types.SimpleNamespace(sql=fake))
+    monkeypatch.setitem(sys.modules, "pyspark.sql", fake)
+    monkeypatch.setattr(sys, "argv", ["score.py", "--catalog", "c", "--schema", "s"])
+    with pytest.raises(SystemExit) as e:
+        score.main()
+    assert e.value.code == 1
+    monkeypatch.setattr(score, "run", lambda *a, **k: True)
+    score.main()   # targets met: returns normally

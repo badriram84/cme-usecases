@@ -9,7 +9,7 @@ Planted gaps (codes in config/uc1/gen.yaml) are chosen against a dollar budget s
 total about `planted.target_pct` of billings. expected_gap_amt is the money at stake
 (always positive): shortfall value (L1), unbilled over-delivery (L2), 1P-vs-3P difference
 (L3, L4), non-compliant spots (L6), unbilled cancellation fee (L10), underbilled amount
-(L11), amount on an unmatched invoice line (L12), excess payment (overpaid).
+(L11), amount on an unmatched invoice line (L12), excess payment (overpaid), short payment (underpaid).
 """
 from __future__ import annotations
 
@@ -597,6 +597,21 @@ def _invoice_and_payment_frames(cfg, rng, lms, truth):
         for a, d in zip(amounts, dates):
             pays.append({"payment_date": d, "payer_id": meta["payer"], "amount": a,
                          "remittance_invoice_id": meta["invoice_id"]})
+    # underpaid: a few invoices (not overpaid) get their last payment cut by more than tolerance. Drawn after every other
+    # payment draw so the rest of the dataset is unchanged.
+    under_cfg = cfg["planted"].get("underpaid")
+    if under_cfg:
+        n_under = int(rng.integers(under_cfg["count_min"], under_cfg["count_max"] + 1))
+        pool = [i for i in range(n_inv) if i not in over and inv_meta[i]["total"] >= 200]
+        for i in (int(x) for x in rng.permutation(pool)[:n_under]):
+            meta = inv_meta[i]
+            short = round(meta["total"] * float(rng.uniform(under_cfg["pct_min"], under_cfg["pct_max"])) / 100, 2)
+            last = max((p for p in pays if p["remittance_invoice_id"] == meta["invoice_id"]),
+                       key=lambda p: p["payment_date"])
+            last["amount"] = round(last["amount"] - short, 2)
+            truth.add("underpaid", {"order_line_id": meta["first_line"],
+                                    "invoice_period": meta["ms"].isoformat()}, short,
+                      f"Paid {short:.2f} less than billed on {meta['invoice_id']}")
     pays.sort(key=lambda r: (r["payment_date"], r["remittance_invoice_id"]))
     for j, p in enumerate(pays):
         p["payment_id"] = f"PAY-{30001 + j}"
@@ -653,12 +668,13 @@ def build_dataset(cfg: dict) -> Dataset:
               "invoices": inv, "payments": pay, "makegoods": mgs}
 
     tf = truth.to_frame()
-    gaps = tf[tf["gap_code"] != "overpaid"]
+    gaps = tf[~tf["gap_code"].isin(["overpaid", "underpaid"])]
     billed = float(inv["billed_amount"].sum())
     stats = {"rows": {k: len(v) for k, v in tables.items()}, "billed_total": round(billed, 2),
              "planted_total": round(float(gaps["expected_gap_amt"].sum()), 2),
              "planted_pct": round(100 * float(gaps["expected_gap_amt"].sum()) / billed, 3),
              "overpaid_total": round(float(tf.loc[tf["gap_code"] == "overpaid", "expected_gap_amt"].sum()), 2),
+             "underpaid_total": round(float(tf.loc[tf["gap_code"] == "underpaid", "expected_gap_amt"].sum()), 2),
              "truth_rows": len(tf), "truth_codes": sorted(tf["gap_code"].unique())}
     ds = Dataset(tables=tables, truth=truth, cfg=cfg, stats=stats)
     ds.station_invoices = _station_invoices(cfg, as_run, lms, cfg["targets"]["station_pdfs"])

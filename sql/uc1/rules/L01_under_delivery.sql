@@ -15,7 +15,7 @@ SELECT concat('L1-', order_line_id, '-', date_format(ms, 'yyyyMM')), order_line_
        0.9, current_timestamp()
 FROM (
   SELECT *, delivered_units * 100 / NULLIF(booked_units, 0) AS pct
-  FROM (SELECT *, CASE WHEN billing_basis = '1p' THEN served_units ELSE measured_units END AS delivered_units
+  FROM (SELECT *, CASE billing_basis WHEN '1p' THEN served_units WHEN '3p' THEN basis_units ELSE measured_units END AS delivered_units
         FROM l_parts
         WHERE guarantee_type = 'guaranteed' AND cancelled_date IS NULL AND NOT has_makegood)
   WHERE delivered_units IS NOT NULL

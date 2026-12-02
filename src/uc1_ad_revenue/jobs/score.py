@@ -70,7 +70,8 @@ def main() -> None:
     p.add_argument("--schema", required=True)
     a = p.parse_args()
     from pyspark.sql import SparkSession
-    run(SparkSession.builder.getOrCreate(), a.catalog, a.schema)
+    if not run(SparkSession.builder.getOrCreate(), a.catalog, a.schema):
+        raise SystemExit(1)  # job shows as failed when targets are missed
 
 
 if __name__ == "__main__":

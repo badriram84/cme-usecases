@@ -39,5 +39,9 @@ recoverability:
   - {below_days: 90, factor: 0.4}
   - {factor: 0.1}
 
+# What a 3P-basis line may be billed on: `measured` (all measured impressions) or `measured_net_ivt` (measured minus invalid
+# traffic). Drives billable_amt for 3P lines and the 3P-basis rules. Default matches the generator, which bills on measured.
+billable_basis_3p: measured
+
 # Units of difference treated as rounding (a month's pro-rated booked units are fractional, delivered units are whole).
 rounding_tolerance_units: 1
