@@ -1,0 +1,39 @@
+# client_x export -> ticketer_export template
+target_template: ticketer_export
+pattern: ticketer_export*
+columns:
+  Event Code: event_id
+  Seat Key: seat_id
+  Seat State: status
+  Scale: price_level
+  Face: face_price
+  Paid: sold_price
+  Sold On: sold_at
+  Sales Channel: channel
+  ADA: is_accessible
+  Companion: is_companion
+strip_money:
+- price_level
+- face_price
+- sold_price
+value_maps:
+  status:
+    Open: available
+    Sold: sold
+    On Hold: held
+    Killed: killed
+  channel:
+    Box Office: primary
+    Season Tix: season
+    Group Sales: group
+  is_accessible: &id001
+    Y: true
+    N: false
+  is_companion: *id001
+date_formats:
+  sold_at: '%d/%m/%Y %H:%M:%S'
+casts:
+  price_level: int
+  face_price: decimal
+  sold_price: decimal
+drop_extra: true

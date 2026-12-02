@@ -21,6 +21,7 @@ Source: the ticketing system. One row per seat per event.
 - `price_level`, `face_price` - the price level and face price of the seat.
 - `sold_price`, `sold_at` - what it sold for and when (blank if unsold).
 - `channel` - `primary`, `season` or `group`.
+- `is_accessible`, `is_companion` - the accessible and companion flags the ticketing system carries for this event (added in U5-2; the manifest check M4 uses them).
 
 ## kill_sheet
 Source: the production team. A range of seats taken off sale because they cannot be sold.
@@ -33,6 +34,7 @@ Source: the promoter / venue. Seats set aside for someone.
 - `event_id`, `section`, `row`, `seat_from`, `seat_to` - which seats.
 - `party` - who holds them: `artist`, `promoter`, `sponsor`, `team` or `venue`.
 - `release_date` - when they go back on sale.
+- `accessible_flag` - true when the range includes accessible seats and the hold carries the flag through (added in U5-2; the manifest check M9 uses it).
 
 ## resale_snapshots
 Source: a resale marketplace scrape. One row per listing at a point in time.

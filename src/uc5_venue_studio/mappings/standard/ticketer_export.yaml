@@ -1,0 +1,6 @@
+# standard files -> ticketer_export template
+target_template: ticketer_export
+pattern: ticketer_export*
+casts:
+  face_price: decimal
+  sold_price: decimal

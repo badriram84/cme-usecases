@@ -1,0 +1,28 @@
+# client_x export -> holds template
+target_template: holds
+pattern: holds*
+columns:
+  Event Code: event_id
+  Holder: party
+  Sec: section
+  Row: row
+  From Seat: seat_from
+  To Seat: seat_to
+  Release On: release_date
+  ADA Flag: accessible_flag
+value_maps:
+  party:
+    Artist: artist
+    Promoter: promoter
+    Sponsor: sponsor
+    Team: team
+    Venue Ops: venue
+  accessible_flag:
+    Y: true
+    N: false
+date_formats:
+  release_date: '%m/%d/%Y'
+casts:
+  seat_from: int
+  seat_to: int
+drop_extra: true

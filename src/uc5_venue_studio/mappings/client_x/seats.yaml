@@ -1,0 +1,38 @@
+# client_x export -> seats template
+target_template: seats
+pattern: seats*
+columns:
+  Venue: venue_id
+  Layout: configuration_id
+  Sec: section
+  Row: row
+  Seat: seat_number
+  Seat Key: seat_id
+  X: x
+  Y: y
+  ADA: is_accessible
+  Companion: is_companion
+  View: view_score
+  Dist: distance_score
+strip_money:
+- x
+- y
+- view_score
+- distance_score
+value_maps:
+  is_accessible: &id001
+    Y: true
+    N: false
+  is_companion: *id001
+  configuration_id:
+    End Stage: CFG-ENDSTAGE
+    Centre Stage: CFG-CENTRESTAGE
+    Basketball: CFG-BASKETBALL
+    Hockey: CFG-HOCKEY
+casts:
+  x: decimal
+  y: decimal
+  view_score: decimal
+  distance_score: decimal
+  seat_number: int
+drop_extra: true

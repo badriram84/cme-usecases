@@ -1,0 +1,78 @@
+"""uc5_generate: write synthetic UC5 files to the Volume, ingest the standard set into silver, load the truth tables.
+
+Layout under --out (a Volume folder such as /Volumes/<catalog>/<schema>/raw/standard/): the standard files, and beside it
+client_x/ (messy copy) and truth/. The small tables go through core.reader (so rejects are visible); the two big ones
+(ticketer_export: one file per event, resale_snapshots) are loaded by Spark SQL straight from the files. Row counts in
+silver must equal what was written. Run uc5_setup first (tables must exist, including sql/uc5/ddl/40_silver_flags.sql).
+"""
+import argparse
+import sys
+import time
+from pathlib import Path
+
+_here = Path(globals().get("__file__", sys.argv[0])).resolve()
+SRC = _here.parents[2]
+sys.path.insert(0, str(SRC))
+
+from core import reader, templates  # noqa: E402
+from core.sqlrun import load_statements  # noqa: E402
+from uc5_venue_studio.gen.model import load_gen_config  # noqa: E402
+from uc5_venue_studio.gen.writer import SMALL_TABLES, TEMPLATES, generate, ingest_table  # noqa: E402
+
+SQL_DIR = SRC.parent / "sql" / "uc5" / "load"
+TRUTH_ERR_DDL = "event_id STRING, check_code STRING, section STRING, `row` STRING, seat STRING, description STRING"
+TRUTH_PRICE_DDL = "event_id STRING, section STRING, planted STRING, magnitude_pct DOUBLE"
+SILVER = {"events": "silver_events", "seats": "silver_seats", "deal_sheet": "silver_deal_sheet",
+          "kill_sheet": "silver_kill_sheet", "holds": "silver_holds", "resale_snapshots": "silver_resale_snapshots",
+          "ticketer_export": "silver_ticketer_export"}
+
+
+def run(spark, catalog: str, schema: str, out: str, scale: str, config=None) -> dict:
+    t0 = time.time()
+    ds = generate(load_gen_config(config, small=scale == "small"), out)
+    print("generated:", ds.stats, f"in {time.time() - t0:.0f}s")
+    for name in SMALL_TABLES:
+        clean, rejects = ingest_table(out, "standard", name)
+        if len(rejects):
+            print(rejects["reject_reason"].head(3).tolist())
+            raise SystemExit(f"{name}: {len(rejects)} rejected rows")
+        ddl = templates.spark_ddl(templates.load_template(TEMPLATES / f"{name}.yaml"))
+        reader.to_spark_df(spark, clean, ddl).createOrReplaceTempView(f"stg_{name}")
+    reader.to_spark_df(spark, ds.manifest_errors.astype(str).replace({"nan": None}), TRUTH_ERR_DDL) \
+        .createOrReplaceTempView("stg_truth_manifest_errors")
+    reader.to_spark_df(spark, ds.pricing_truth, TRUTH_PRICE_DDL).createOrReplaceTempView("stg_truth_pricing")
+    values = {"catalog": catalog, "schema": schema, "source_dir": out.rstrip("/")}
+    for f in ("20_load_silver.sql", "30_load_big.sql"):
+        for stmt in load_statements(SQL_DIR / f, values):
+            spark.sql(stmt)
+    counts, bad = {}, []
+    for table, silver in SILVER.items():
+        counts[silver] = spark.sql(f"SELECT COUNT(*) AS n FROM {catalog}.{schema}.{silver}").collect()[0]["n"]
+        print(f"{catalog}.{schema}.{silver}: {counts[silver]} rows (written {ds.stats['rows'][table]})")
+        if counts[silver] != ds.stats["rows"][table]:
+            bad.append(silver)
+    for t in ("truth_manifest_errors", "truth_pricing_planted"):
+        counts[t] = spark.sql(f"SELECT COUNT(*) AS n FROM {catalog}.{schema}.{t}").collect()[0]["n"]
+        print(f"{catalog}.{schema}.{t}: {counts[t]} rows")
+    if bad:
+        raise SystemExit("silver row counts differ from the files written: " + ", ".join(bad))
+    print(f"total {time.time() - t0:.0f}s; ticketer files {ds.stats['ticketer_bytes'] / 1e6:.0f} MB")
+    return counts
+
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--catalog", required=True)
+    p.add_argument("--schema", required=True)
+    p.add_argument("--volume", required=True)
+    p.add_argument("--scale", choices=["full", "small"], default="full", help="data size (small = 10%% of the events)")
+    p.add_argument("--out", default=None, help="standard output folder (default: the Volume's standard/ folder)")
+    a = p.parse_args()
+    from pyspark.sql import SparkSession
+    spark = SparkSession.builder.getOrCreate()
+    out = a.out or f"/Volumes/{a.catalog}/{a.schema}/{a.volume}/standard/"
+    run(spark, a.catalog, a.schema, out, a.scale)
+
+
+if __name__ == "__main__":
+    main()

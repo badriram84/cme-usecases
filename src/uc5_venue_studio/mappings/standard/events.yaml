@@ -1,0 +1,3 @@
+# standard files -> events template
+target_template: events
+pattern: events*

@@ -1,0 +1,8 @@
+# standard files -> seats template
+target_template: seats
+pattern: seats*
+casts:
+  x: decimal
+  y: decimal
+  view_score: decimal
+  distance_score: decimal

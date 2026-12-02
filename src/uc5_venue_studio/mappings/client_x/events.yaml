@@ -1,0 +1,26 @@
+# client_x export -> events template
+target_template: events
+pattern: events*
+columns:
+  Event Code: event_id
+  Venue: venue_id
+  Layout: configuration_id
+  Show Type: category
+  Show Date: event_date
+  On Sale: on_sale_date
+  St: state
+value_maps:
+  category:
+    Concert: concert
+    Basketball: basketball
+    Hockey: hockey
+    Family Show: family
+  configuration_id:
+    End Stage: CFG-ENDSTAGE
+    Centre Stage: CFG-CENTRESTAGE
+    Basketball: CFG-BASKETBALL
+    Hockey: CFG-HOCKEY
+date_formats:
+  event_date: '%d-%b-%Y'
+  on_sale_date: '%d-%b-%Y'
+drop_extra: true

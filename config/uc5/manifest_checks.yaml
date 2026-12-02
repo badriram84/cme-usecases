@@ -1,0 +1,24 @@
+# UC5 manifest checks M1-M10: severity and tolerances. Rules live in src/uc5_venue_studio/manifest/checks.py.
+severity:
+  M1: error     # kill overlaps a hold
+  M2: error     # same seat in two holds
+  M3: error     # accessible seat priced above the cheapest level in its section
+  M4: error     # companion seat not next to its accessible seat
+  M5: error     # kill or hold range refers to seats not in the configuration
+  M6: error     # pending kill counted as sellable
+  M7: warn      # hold release date after the event date
+  M8: warn      # sellable count does not match deal capacity
+  M9: error     # accessible seat inside a hold without the accessible flag
+  M10: error    # price level with zero seats, or seats with no price level
+
+tolerances:
+  deal_capacity_pct: 2.0         # M8: |sellable - deal_capacity| / deal_capacity above this is an issue
+  companion_max_distance: 3      # M4: a companion seat must be within this many seats of an accessible seat in the same row
+
+# uc5_build_manifest puts this many upcoming events into Lakebase as draft versions (the rest go to Delta only).
+lakebase_events: 5
+
+# Targets used by uc5_score_manifest.
+targets:
+  recall: 1.0
+  precision: 0.95

@@ -16,9 +16,9 @@ EXPECTED = {
     "seats": ["venue_id", "configuration_id", "section", "row", "seat_number", "seat_id", "x", "y",
               "is_accessible", "is_companion", "view_score", "distance_score"],
     "ticketer_export": ["event_id", "seat_id", "status", "price_level", "face_price", "sold_price",
-                        "sold_at", "channel"],
+                        "sold_at", "channel", "is_accessible", "is_companion"],
     "kill_sheet": ["event_id", "section", "row", "seat_from", "seat_to", "reason", "status"],
-    "holds": ["event_id", "party", "section", "row", "seat_from", "seat_to", "release_date"],
+    "holds": ["event_id", "party", "section", "row", "seat_from", "seat_to", "release_date", "accessible_flag"],
     "resale_snapshots": ["event_id", "snapshot_at", "section", "row", "price", "quantity"],
     "deal_sheet": ["event_id", "deal_capacity", "scale_levels", "min_price", "max_price"],
     "events": ["event_id", "venue_id", "configuration_id", "category", "event_date", "on_sale_date", "state"],
@@ -65,9 +65,22 @@ def parse_ddl(text: str) -> dict[str, dict[str, str]]:
     return tables
 
 
+def add_columns(tables: dict, text: str) -> None:
+    """Apply `ALTER TABLE c.s.<t> ADD COLUMNS (...)` statements: new columns land after the existing ones."""
+    for stmt in split_statements(render_sql(text, {"catalog": "c", "schema": "s"})):
+        m = re.match(r"ALTER TABLE c\.s\.(\w+) ADD COLUMNS \((.*)\)\s*$", stmt, re.S)
+        if not m:
+            continue
+        for part in re.split(r",\s*(?=`)", m.group(2)):
+            name, rest = part.strip().split(None, 1)
+            tables[m.group(1)][name.strip("`")] = re.match(r"(\w+(?:\(\d+,\d+\))?)", rest).group(1).upper()
+
+
 @pytest.fixture(scope="module")
 def silver():
-    return parse_ddl((DDL_DIR / "10_silver.sql").read_text(encoding="utf-8"))
+    tables = parse_ddl((DDL_DIR / "10_silver.sql").read_text(encoding="utf-8"))
+    add_columns(tables, (DDL_DIR / "40_silver_flags.sql").read_text(encoding="utf-8"))
+    return tables
 
 
 @pytest.fixture(scope="module")
@@ -99,7 +112,9 @@ def test_template_allowed_values():
 def test_template_matches_silver_ddl(name, silver):
     t = load_template(TPL_DIR / f"{name}.yaml")
     table = silver[f"silver_{name}"]
-    assert list(table)[:len(t.columns)] == t.names and list(table)[len(t.columns):] == ["_source_file", "_ingested_at"]
+    added = [c for c in t.names if c not in list(table)[:len(t.names)]]   # columns added later by ALTER sit after the lineage columns
+    assert list(table) == [c for c in t.names if c not in added] + ["_source_file", "_ingested_at"] + added
+    assert added == {"ticketer_export": ["is_accessible", "is_companion"], "holds": ["accessible_flag"]}.get(name, [])
     for c in t.columns:
         assert table[c.name].startswith(COMPAT[c.type]), (name, c.name, table[c.name])
         if c.type == "decimal":
@@ -188,7 +203,7 @@ def test_setup_job_with_fake_spark():
     sp = Fake()
     assert setup.run(sp, "workspace", "cme_uc5") == ["silver_seats"]
     sqls = [x[1] for x in sp.log if x[0] == "sql"]
-    assert len([s for s in sqls if s.startswith("CREATE TABLE")]) == 10
+    assert len([s for s in sqls if s.startswith("CREATE TABLE")]) == 15
     assert any("ADD CONSTRAINT" in s for s in sqls) and any(s.startswith("INSERT OVERWRITE") for s in sqls)
     assert ("view", "stg_jurisdictions", 5) in sp.log
     assert not any("${" in s for s in sqls) and all("workspace.cme_uc5." in s for s in sqls if s.startswith("CREATE"))

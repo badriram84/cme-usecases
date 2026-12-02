@@ -1,0 +1,18 @@
+# client_x export -> resale_snapshots template
+target_template: resale_snapshots
+pattern: resale*
+columns:
+  Event Code: event_id
+  Captured: snapshot_at
+  Sec: section
+  Row: row
+  Ask: price
+  Qty: quantity
+strip_money:
+- price
+date_formats:
+  snapshot_at: '%d/%m/%Y %H:%M'
+casts:
+  price: decimal
+  quantity: int
+drop_extra: true

@@ -1,0 +1,3 @@
+# standard files -> kill_sheet template
+target_template: kill_sheet
+pattern: kill_sheet*

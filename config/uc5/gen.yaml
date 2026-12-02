@@ -1,0 +1,90 @@
+# UC5 synthetic data generator. One invented arena; all names and numbers are synthetic.
+# `small` multiplies the event counts by small_scale (rows per event do not change).
+seed: 20270102
+small_scale: 0.1
+season: {start: "2027-01-01", end: "2027-12-31"}
+
+venue: {venue_id: "VEN-01", name: "Arena 1", state: NC}
+
+# Events over the season (one per day at most).
+full_events: {basketball: 45, hockey: 45, concert: 140, family: 70}
+# Share of events per configuration, by category.
+category_configs:
+  basketball: {CFG-BASKETBALL: 1.0}
+  hockey: {CFG-HOCKEY: 1.0}
+  concert: {CFG-ENDSTAGE: 0.7, CFG-CENTRESTAGE: 0.3}
+  family: {CFG-ENDSTAGE: 1.0}
+# Days between on-sale and the event, by category (min, max).
+on_sale_lead_days: {basketball: [120, 200], hockey: [120, 200], concert: [90, 180], family: [60, 120]}
+
+# Seat maps: 24 sections per bowl, lower bowl 101-124, upper bowl 201-224, floor F1.. (concert layouts only).
+# Rows are lettered A.. from the front. Every layout seats about 18,000.
+bowl:
+  sections: 24
+  lower: {seats_per_row: 18, a0: 36.0, b0: 24.0, row_step: 1.0}
+  upper: {seats_per_row: 22, a0: 60.0, b0: 46.0, row_step: 0.9}
+configurations:
+  CFG-ENDSTAGE:     {short: ES, name: "End stage",    kind: end,    lower_rows: 16, upper_rows: 19, floor: {sections: 4, rows: 12, seats_per_row: 22}}
+  CFG-CENTRESTAGE:  {short: CS, name: "Centre stage", kind: centre, lower_rows: 16, upper_rows: 19, floor: {sections: 6, rows: 8,  seats_per_row: 22}}
+  CFG-BASKETBALL:   {short: BB, name: "Basketball",   kind: basketball, lower_rows: 16, upper_rows: 21}
+  CFG-HOCKEY:       {short: HK, name: "Hockey",       kind: hockey,     lower_rows: 16, upper_rows: 21}
+# End-stage geometry: stage centre y, and the block behind it where seats cannot see the stage.
+end_stage: {stage_y: -26.0, behind_half_width: 22.0}
+
+# Accessible seats: share of each layout, and how many companion seats (1..max) sit next to each one.
+accessible: {share: 0.01, min_view: 0.35, companions_max: 3}
+
+# Price levels per event (scale_levels is drawn from levels) and the price range per category.
+price:
+  levels: [5, 7]
+  max_price: {concert: [150, 320], basketball: [140, 260], hockey: [120, 230], family: [60, 110]}
+  min_price: {concert: [35, 60],   basketball: [30, 50],   hockey: [28, 45],   family: [20, 32]}
+  level_edge_power: 1.3
+
+# Demand: mean logit of seat sell-through by category (higher sells more); sd is the spread between events.
+demand: {mean: {concert: 0.9, basketball: 0.5, hockey: 0.3, family: 0.2}, sd: 0.7}
+channel_mix:
+  concert: {primary: 0.97, season: 0.0, group: 0.03}
+  basketball: {primary: 0.76, season: 0.18, group: 0.06}
+  hockey: {primary: 0.76, season: 0.18, group: 0.06}
+  family: {primary: 0.92, season: 0.01, group: 0.07}
+channel_discount: {primary: 0.0, season: 0.10, group: 0.08}
+
+# Kill sheet. Concerts on the end stage: heavy kills behind the stage. Everything else: a few camera / sound positions.
+kills:
+  pending_share: 0.10
+  random_ranges: {camera: [3, 6], sound: [2, 4], other: [0, 2]}
+  range_len: [4, 12]
+  concert_end_extra: {sightline_view_below: 0.18, sightline_row_share: 0.5, behind_row_drop: 0.1}
+# Holds: 5-15% of seats, split across parties, each range with a release date.
+holds:
+  share: [0.05, 0.15]
+  range_len: [4, 24]
+  release_days_before_event: [10, 75]
+  accessible_hold_share: 0.7      # share of events with 1-3 holds that cover an accessible seat (flag carried through)
+  parties:
+    concert: {artist: 0.5, promoter: 0.25, sponsor: 0.15, venue: 0.10}
+    family: {promoter: 0.5, artist: 0.2, sponsor: 0.2, venue: 0.1}
+    basketball: {team: 0.55, sponsor: 0.25, promoter: 0.1, venue: 0.1}
+    hockey: {team: 0.55, sponsor: 0.25, promoter: 0.1, venue: 0.1}
+# deal_capacity = clean sellable seats x (1 + noise), noise within +-deal_noise_pct (tolerance is in manifest_checks.yaml).
+deal_noise_pct: 1.0
+
+# Resale snapshots: one row per section per day for the last N days (sections with at least min_sold sold seats).
+resale: {days: 30, min_sold: 5}
+
+# Pricing truth: about this share of event x section pairs is planted over- or under-priced.
+planted_pricing:
+  pair_share: 0.08
+  over: {magnitude_pct: [10, 35]}
+  under: {magnitude_pct: [10, 40]}
+
+# Manifest errors M1..M10: each code lands on max(per_code_min, per_code_pct of events) distinct events.
+planted_manifest:
+  per_code_pct: 4.0
+  per_code_min: 2
+  m8_deviation_pct: [4.0, 12.0]
+
+# Messy client-style copy of every table. Full scale writes the messy ticketer for the first N events only
+# (the standard copy always has every event); small scale has fewer events than N, so it writes them all.
+messy_ticketer_events: 30

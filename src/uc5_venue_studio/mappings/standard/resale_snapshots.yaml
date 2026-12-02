@@ -1,0 +1,5 @@
+# standard files -> resale_snapshots template
+target_template: resale_snapshots
+pattern: resale*
+casts:
+  price: decimal

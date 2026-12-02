@@ -1,0 +1,180 @@
+# Messy 'client_x' export recipe for core.messy: one recipe per intake table (tables: <name>).
+# Matching mappings are in src/uc5_venue_studio/mappings/client_x/.
+tables:
+  events:
+    file_prefix: events
+    format: csv
+    date_format_out: '%d-%b-%Y'
+    rename:
+      event_id: Event Code
+      venue_id: Venue
+      configuration_id: Layout
+      category: Show Type
+      event_date: Show Date
+      on_sale_date: On Sale
+      state: St
+    value_maps_out:
+      category:
+        concert: Concert
+        basketball: Basketball
+        hockey: Hockey
+        family: Family Show
+      configuration_id:
+        CFG-ENDSTAGE: End Stage
+        CFG-CENTRESTAGE: Centre Stage
+        CFG-BASKETBALL: Basketball
+        CFG-HOCKEY: Hockey
+    extra_columns:
+      Notes: exported by legacy tool
+  seats:
+    file_prefix: seats
+    format: csv
+    split_by: configuration_id
+    rename:
+      venue_id: Venue
+      configuration_id: Layout
+      section: Sec
+      row: Row
+      seat_number: Seat
+      seat_id: Seat Key
+      x: X
+      y: Y
+      is_accessible: ADA
+      is_companion: Companion
+      view_score: View
+      distance_score: Dist
+    format_columns:
+      x: '{:.4f}'
+      y: '{:.4f}'
+      view_score: '{:.4f}'
+      distance_score: '{:.4f}'
+    value_maps_out:
+      is_accessible:
+        true: Y
+        false: N
+      is_companion:
+        true: Y
+        false: N
+      configuration_id:
+        CFG-ENDSTAGE: End Stage
+        CFG-CENTRESTAGE: Centre Stage
+        CFG-BASKETBALL: Basketball
+        CFG-HOCKEY: Hockey
+    extra_columns:
+      Notes: exported by legacy tool
+  deal_sheet:
+    file_prefix: deal_sheet
+    format: csv
+    rename:
+      event_id: Event Code
+      deal_capacity: Deal Cap
+      scale_levels: Scales
+      min_price: Floor Price
+      max_price: Top Price
+    format_columns:
+      deal_capacity: '{:,.0f}'
+      min_price: ${:,.2f}
+      max_price: ${:,.2f}
+    extra_columns:
+      Notes: exported by legacy tool
+  kill_sheet:
+    file_prefix: kill_sheet
+    format: json
+    rename:
+      event_id: Event Code
+      section: Sec
+      row: Row
+      seat_from: From Seat
+      seat_to: To Seat
+      reason: Kill Reason
+      status: Kill Status
+    value_maps_out:
+      reason:
+        camera: Camera
+        stage: Behind Stage
+        sound: Sound Tower
+        sightline: Sightline
+        other: Other
+      status:
+        confirmed: Confirmed
+        pending: TBC
+    extra_columns:
+      Notes: exported by legacy tool
+  holds:
+    file_prefix: holds
+    format: csv
+    date_format_out: '%m/%d/%Y'
+    rename:
+      event_id: Event Code
+      party: Holder
+      section: Sec
+      row: Row
+      seat_from: From Seat
+      seat_to: To Seat
+      release_date: Release On
+      accessible_flag: ADA Flag
+    value_maps_out:
+      party:
+        artist: Artist
+        promoter: Promoter
+        sponsor: Sponsor
+        team: Team
+        venue: Venue Ops
+      accessible_flag:
+        true: Y
+        false: N
+    extra_columns:
+      Notes: exported by legacy tool
+  resale_snapshots:
+    file_prefix: resale
+    format: csv
+    date_format_out: '%d/%m/%Y %H:%M'
+    rename:
+      event_id: Event Code
+      snapshot_at: Captured
+      section: Sec
+      row: Row
+      price: Ask
+      quantity: Qty
+    format_columns:
+      price: ${:,.2f}
+    extra_columns:
+      Notes: exported by legacy tool
+  ticketer_export:
+    file_prefix: ticketer_export
+    format: csv
+    date_columns: [sold_at]
+    date_format_out: '%d/%m/%Y %H:%M:%S'
+    rename:
+      event_id: Event Code
+      seat_id: Seat Key
+      status: Seat State
+      price_level: Scale
+      face_price: Face
+      sold_price: Paid
+      sold_at: Sold On
+      channel: Sales Channel
+      is_accessible: ADA
+      is_companion: Companion
+    format_columns:
+      price_level: '{:.0f}'
+      face_price: ${:,.2f}
+      sold_price: ${:,.2f}
+    value_maps_out:
+      status:
+        available: Open
+        sold: Sold
+        held: On Hold
+        killed: Killed
+      channel:
+        primary: Box Office
+        season: Season Tix
+        group: Group Sales
+      is_accessible:
+        true: Y
+        false: N
+      is_companion:
+        true: Y
+        false: N
+    extra_columns:
+      Notes: exported by legacy tool

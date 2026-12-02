@@ -8,3 +8,5 @@ columns:
   - {name: sold_price, type: decimal, precision: 18, scale: 2, description: Price the ticket sold at (blank if unsold), example: "85.00"}
   - {name: sold_at, type: timestamp, description: When the ticket sold (blank if unsold), example: "2027-02-03T10:15:00"}
   - {name: channel, type: string, allowed: [primary, season, group], description: Sales channel, example: "primary"}
+  - {name: is_accessible, type: bool, description: Accessible seat flag as the ticketing system carries it for this event, example: "false"}
+  - {name: is_companion, type: bool, description: Companion seat flag as the ticketing system carries it for this event, example: "false"}

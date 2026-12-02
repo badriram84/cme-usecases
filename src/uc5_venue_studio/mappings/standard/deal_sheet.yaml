@@ -1,0 +1,6 @@
+# standard files -> deal_sheet template
+target_template: deal_sheet
+pattern: deal_sheet*
+casts:
+  min_price: decimal
+  max_price: decimal

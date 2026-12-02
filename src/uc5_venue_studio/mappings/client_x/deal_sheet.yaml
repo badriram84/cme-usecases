@@ -1,0 +1,19 @@
+# client_x export -> deal_sheet template
+target_template: deal_sheet
+pattern: deal_sheet*
+columns:
+  Event Code: event_id
+  Deal Cap: deal_capacity
+  Scales: scale_levels
+  Floor Price: min_price
+  Top Price: max_price
+strip_money:
+- deal_capacity
+- min_price
+- max_price
+casts:
+  deal_capacity: int
+  scale_levels: int
+  min_price: decimal
+  max_price: decimal
+drop_extra: true

@@ -7,3 +7,4 @@ columns:
   - {name: seat_from, type: int, required: true, description: First seat number in the held range, example: "9"}
   - {name: seat_to, type: int, required: true, description: Last seat number in the held range, example: "16"}
   - {name: release_date, type: date, description: Date the hold is released back to sale, example: "2027-03-01"}
+  - {name: accessible_flag, type: bool, description: True when the held range includes accessible seats and the hold carries the accessible flag, example: "false"}

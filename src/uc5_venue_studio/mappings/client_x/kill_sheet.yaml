@@ -1,0 +1,25 @@
+# client_x export -> kill_sheet template
+target_template: kill_sheet
+pattern: kill_sheet*
+columns:
+  Event Code: event_id
+  Sec: section
+  Row: row
+  From Seat: seat_from
+  To Seat: seat_to
+  Kill Reason: reason
+  Kill Status: status
+value_maps:
+  reason:
+    Camera: camera
+    Behind Stage: stage
+    Sound Tower: sound
+    Sightline: sightline
+    Other: other
+  status:
+    Confirmed: confirmed
+    TBC: pending
+casts:
+  seat_from: int
+  seat_to: int
+drop_extra: true

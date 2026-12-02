@@ -39,3 +39,71 @@ resources:
             parameters:
               - --user
               - ${var.lakebase_user}
+
+    uc5_generate:
+      name: uc5_generate
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+      tasks:
+        - task_key: generate
+          environment_key: default
+          spark_python_task:
+            python_file: ../src/uc5_venue_studio/jobs/generate.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${var.uc5_schema}
+              - --volume
+              - raw
+              - --scale
+              - ${var.gen_scale}
+
+    uc5_build_manifest:
+      name: uc5_build_manifest
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+              - "databricks-sdk>=0.171.0"
+              - "psycopg[binary]"
+      tasks:
+        - task_key: build
+          environment_key: default
+          spark_python_task:
+            python_file: ../src/uc5_venue_studio/jobs/build_manifest.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${var.uc5_schema}
+              - --user
+              - ${var.lakebase_user}
+
+    uc5_score_manifest:
+      name: uc5_score_manifest
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+      tasks:
+        - task_key: score
+          environment_key: default
+          spark_python_task:
+            python_file: ../src/uc5_venue_studio/jobs/score_manifest.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${var.uc5_schema}
