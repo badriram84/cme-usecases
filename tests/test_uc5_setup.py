@@ -180,7 +180,7 @@ def test_setup_job_with_fake_spark():
             return self
 
         def collect(self):
-            return [{"tableName": "silver_seats"}]
+            return [{"tableName": "silver_seats"}] if self.log[-1][1].startswith("SHOW TABLES") else []
 
         def createDataFrame(self, data, schema=None):
             return Df(self.log, data)
@@ -188,7 +188,7 @@ def test_setup_job_with_fake_spark():
     sp = Fake()
     assert setup.run(sp, "workspace", "cme_uc5") == ["silver_seats"]
     sqls = [x[1] for x in sp.log if x[0] == "sql"]
-    assert len([s for s in sqls if s.startswith("CREATE TABLE")]) == 10
+    assert len([s for s in sqls if s.startswith("CREATE TABLE") and "_ddl_applied" not in s]) == 10
     assert any("ADD CONSTRAINT" in s for s in sqls) and any(s.startswith("INSERT OVERWRITE") for s in sqls)
     assert ("view", "stg_jurisdictions", 5) in sp.log
     assert not any("${" in s for s in sqls) and all("workspace.cme_uc5." in s for s in sqls if s.startswith("CREATE"))
