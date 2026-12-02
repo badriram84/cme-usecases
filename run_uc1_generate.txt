@@ -1,0 +1,19 @@
+Run URL: https://dbc-e3dc4a5e-15bf.cloud.databricks.com/jobs/530631434300559/runs/280947509916459?o=7474651729053242
+
+2026-12-03 01:07:12 "[dev sbrsistla] uc1_generate" RUNNING
+2026-12-03 01:09:19 "[dev sbrsistla] uc1_generate" TERMINATED SUCCESS
+generated: {'rows': {'orders': 600, 'delivery_1p': 155208, 'verification_3p': 38802, 'as_run': 25047, 'invoices': 1490, 'payments': 500, 'makegoods': 80, 'io_amendment': 0, 'fee_waiver': 0, 'credit_memo': 0, 'vendor_outage': 0}, 'billed_total': 36766793.78, 'planted_total': 1455625.0, 'planted_pct': 3.959, 'overpaid_total': 22528.37, 'underpaid_total': 6849.57, 'hard_mode': False, 'noise_truth_rows': 0, 'truth_rows': 409, 'truth_codes': ['L1', 'L10', 'L11', 'L12', 'L2', 'L3', 'L4', 'L6', 'overpaid', 'underpaid'], 'decoys': {}}
+files written under /Volumes/workspace/cme_uc1/raw/
+workspace.cme_uc1.silver_orders: 600 rows
+workspace.cme_uc1.silver_delivery_1p: 155208 rows
+workspace.cme_uc1.silver_verification_3p: 38802 rows
+workspace.cme_uc1.silver_as_run: 25047 rows
+workspace.cme_uc1.silver_invoices: 1490 rows
+workspace.cme_uc1.silver_payments: 500 rows
+workspace.cme_uc1.silver_makegoods: 80 rows
+workspace.cme_uc1.silver_io_amendment: 0 rows
+workspace.cme_uc1.silver_fee_waiver: 0 rows
+workspace.cme_uc1.silver_credit_memo: 0 rows
+workspace.cme_uc1.silver_vendor_outage: 0 rows
+workspace.cme_uc1.truth_planted_gaps: 409 rows
+workspace.cme_uc1.truth_decoys_planted: 0 rows
