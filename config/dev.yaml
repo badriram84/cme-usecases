@@ -22,7 +22,7 @@ lakebase:
   host: ep-blue-frost-d8oz12fw.database.us-east-2.cloud.databricks.com
   port: 5432
   database: databricks_postgres
-  user: sbrsistla@gmail.com
+  # user: not stored here. Set env CME_LAKEBASE_USER or the bundle variable lakebase_user; default is the current Databricks user.
   sslmode: require
   postgres_version: 18
   schema: uc5   # schema the UC5 migrations create and use; logins use a short-lived OAuth token, nothing secret is stored here

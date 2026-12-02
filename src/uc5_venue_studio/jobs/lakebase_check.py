@@ -1,8 +1,9 @@
 """uc5_lakebase_check: get an OAuth token, connect to Lakebase, apply the UC5 migrations, print tables and row counts.
 
 Inside a job the Databricks SDK signs in as the job's own identity, so the token is issued for that user (the Postgres
-role in config/dev.yaml). No password is stored anywhere.
+role is --user, else the run-as user). No password is stored anywhere.
 """
+import argparse
 import sys
 from pathlib import Path
 
@@ -14,7 +15,10 @@ from uc5_venue_studio.db.migrate import run_lakebase  # noqa: E402
 
 
 def main() -> None:
-    res = run_lakebase(profile=None)
+    p = argparse.ArgumentParser()
+    p.add_argument("--user", default=None, help="Postgres role (default: the job's run-as user)")
+    a = p.parse_args()
+    res = run_lakebase(profile=None, user=a.user or None)
     print(f"applied now: {res['applied'] or 'nothing (up to date)'}")
     print(f"Tables ({len(res['tables'])}):")
     for t, n in res["tables"]:

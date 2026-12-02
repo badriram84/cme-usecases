@@ -17,7 +17,19 @@ from uc1_ad_revenue.gen.model import TABLES, build_dataset, load_gen_config  # n
 from uc1_ad_revenue.gen.writer import TEMPLATES, ingest_set, write_all  # noqa: E402
 
 LOAD_SQL = SRC.parent / "sql" / "uc1" / "load" / "10_load_silver.sql"
+DQ_SQL = SRC.parent / "sql" / "uc1" / "load" / "05_dq_checks.sql"
 TRUTH_DDL = "`order_line_id` STRING, `invoice_period` STRING, `gap_code` STRING, `expected_gap_amt` DOUBLE, `description` STRING"
+
+
+def run_dq_checks(spark, values: dict, path=DQ_SQL) -> None:
+    """Run the silver DQ queries (each returns check_name, bad_rows); fail the batch if any check has bad rows."""
+    failed = []
+    for stmt in load_statements(path, values):
+        for r in spark.sql(stmt).collect():
+            if r["bad_rows"]:
+                failed.append(f"{r['check_name']}: {r['bad_rows']} rows")
+    if failed:
+        raise SystemExit("silver data-quality check failed, nothing loaded: " + "; ".join(failed))
 
 
 def run(spark, catalog: str, schema: str, root: str, small: bool, config=None) -> dict:
@@ -35,6 +47,7 @@ def run(spark, catalog: str, schema: str, root: str, small: bool, config=None) -
     reader.to_spark_df(spark, ds.truth.to_frame().astype({"invoice_period": str}), TRUTH_DDL) \
         .createOrReplaceTempView("stg_truth")
     values = {"catalog": catalog, "schema": schema, "source_dir": f"{root.rstrip('/')}/standard"}
+    run_dq_checks(spark, values)
     for stmt in load_statements(LOAD_SQL, values):
         spark.sql(stmt)
     counts = {}

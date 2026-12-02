@@ -6,7 +6,7 @@ requires-python = ">=3.10"
 dependencies = ["pyyaml", "faker"]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "psycopg[binary]"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

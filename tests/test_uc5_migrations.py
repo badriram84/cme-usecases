@@ -147,8 +147,9 @@ def test_token_comes_from_the_postgres_credential_api_and_is_the_password():
     lb = migrate.lakebase_config()
     tok = migrate.get_token(lb, workspace_client=w)
     assert tok == "tok-123" and calls == [lb["endpoint_path"]]
-    p = migrate.connection_params(lb, tok)
-    assert p["password"] == "tok-123" and p["sslmode"] == "require" and p["user"] == lb["user"]
+    assert "user" not in lb and "@" not in (ROOT / "config" / "dev.yaml").read_text(encoding="utf-8")
+    p = migrate.connection_params({**lb, "user": "someone"}, tok)
+    assert p["password"] == "tok-123" and p["sslmode"] == "require" and p["user"] == "someone"
     assert p["host"] == lb["host"] and p["dbname"] == "databricks_postgres"
     empty = SimpleNamespace(postgres=SimpleNamespace(generate_database_credential=lambda endpoint, **kw: SimpleNamespace(token=None)))
     with pytest.raises(RuntimeError):
@@ -165,7 +166,7 @@ def test_connect_retries_then_gives_up(monkeypatch):
     monkeypatch.setattr(migrate, "connect", boom)
     monkeypatch.setattr(migrate.time, "sleep", lambda s: None)
     with pytest.raises(OSError):
-        migrate.connect_lakebase(migrate.lakebase_config(), token="t", tries=3, log=lambda *_: None)
+        migrate.connect_lakebase(migrate.lakebase_config(), token="t", user="u", tries=3, log=lambda *_: None)
     assert len(attempts) == 3 and all(a["password"] == "t" for a in attempts)
 
 
@@ -177,7 +178,7 @@ def test_schema_name_is_validated():
 def test_job_and_resource_wired():
     job = (ROOT / "src/uc5_venue_studio/jobs/lakebase_check.py").read_text(encoding="utf-8")
     res = (ROOT / "resources/uc5_jobs.yml").read_text(encoding="utf-8")
-    assert "run_lakebase(profile=None)" in job
+    assert "run_lakebase(profile=None, user=a.user or None)" in job
     assert "uc5_lakebase_check:" in res and "psycopg[binary]" in res and "databricks-sdk" in res
 
 
@@ -207,3 +208,13 @@ def test_apply_against_lakebase():
         assert set(TABLES) | {"schema_migrations"} <= set(tables) and tables["schema_migrations"] == 4
     finally:
         conn.close()
+
+
+def test_user_resolution_order(monkeypatch):
+    from types import SimpleNamespace
+    w = SimpleNamespace(current_user=SimpleNamespace(me=lambda: SimpleNamespace(user_name="me@example.test")))
+    monkeypatch.delenv("CME_LAKEBASE_USER", raising=False)
+    assert migrate.resolve_user({}, workspace_client=w) == "me@example.test"
+    monkeypatch.setenv("CME_LAKEBASE_USER", "env@example.test")
+    assert migrate.resolve_user({}, workspace_client=w) == "env@example.test"
+    assert migrate.resolve_user({}, user="arg@example.test", workspace_client=w) == "arg@example.test"

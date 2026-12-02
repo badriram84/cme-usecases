@@ -118,7 +118,16 @@ Gold tables in cme_uc1 are still empty (no detector yet).
 - migrate.py: `get_token`, `connect_lakebase` (token login, sslmode=require, 5 retries for a sleeping compute), `apply_migrations` (advisory lock, schema_migrations with checksums, one transaction per migration, idempotent),
   `table_report`, `run_lakebase`; `--list` (no connection), `--env` (old PG* env mode kept for a plain local Postgres), `--profile`, `--schema`.
 - Job `uc5_lakebase_check` (src/uc5_venue_studio/jobs/lakebase_check.py, resources/uc5_jobs.yml; env: pyyaml, databricks-sdk>=0.171.0, psycopg[binary]).
-- Local run (psycopg[binary] installed into .venv for this - not on the earlier allow-list, needed for the task): connected as sbrsistla@gmail.com to PostgreSQL 18.7, applied 001-004 into schema `uc5`.
+- Local run (psycopg[binary] installed into .venv for this - not on the earlier allow-list, needed for the task): connected as <databricks user> to PostgreSQL 18.7, applied 001-004 into schema `uc5`.
 - Job run (1 run, SUCCESS, from serverless): connected, "up to date" (idempotent), tables in uc5 (11): allotment_decision 0, configuration 0, event 0, manifest 0, manifest_seat 0, manifest_version 0, price_level 0, seat 0, section 0, venue 0, schema_migrations 4.
 - Test: the skipped real test now targets Lakebase with CME_TEST_PG=1 (schema `uc5_migration_test`; ran once, passed; first call applied, second no-op). Left that test schema in Lakebase (not dropped).
 - Tests: 107 passed, 1 skipped by default (13/13 in the migrations file with CME_TEST_PG=1).
+
+# Session 3 (morning)
+
+## C3 cleanup - DONE
+- uc1_setup re-run live (SUCCESS): the log shows "skipped (already renamed)" for the net_rate rename; the ADD COLUMN placement_id re-run passed without error (silent skip).
+- Dropped Lakebase schema `uc5_migration_test` (only that schema; `uc5` remains).
+- Lakebase user removed from config/dev.yaml and the log. Resolution: `--user`, env CME_LAKEBASE_USER, else the current Databricks user. Bundle variable `lakebase_user` (default `${workspace.current_user.userName}`) is passed to uc5_lakebase_check as `--user`.
+- psycopg[binary] added to dev dependencies. uc1_generate runs sql/uc1/load/05_dq_checks.sql on the staged frames before loading: any null placement_id in delivery_1p fails the batch with nothing loaded.
+- Tests: 109 passed, 1 skipped.

@@ -12,6 +12,7 @@ runs in one transaction; an advisory lock stops two runs from applying at once.
     python -m uc5_venue_studio.db.migrate --env            # plain Postgres from PG* env vars instead (no token)
 """
 import argparse
+import os
 import hashlib
 import re
 import sys
@@ -74,13 +75,27 @@ def lakebase_config(cfg: dict | None = None) -> dict:
     return cfg["lakebase"]
 
 
+def _client(profile: str | None = None):
+    from databricks.sdk import WorkspaceClient
+    return WorkspaceClient(profile=profile) if profile else WorkspaceClient()
+
+
+def resolve_user(lb: dict | None = None, user: str | None = None, profile: str | None = None,
+                 workspace_client=None) -> str:
+    """Postgres role to log in as. Order: explicit `user`, env CME_LAKEBASE_USER, `lakebase.user` in the config (if
+    someone set one), else the current Databricks user (the person running it, or the job's run-as identity)."""
+    user = user or os.environ.get("CME_LAKEBASE_USER") or (lb or {}).get("user")
+    if user:
+        return user
+    w = workspace_client or _client(profile)
+    return w.current_user.me().user_name
+
+
 def get_token(lb: dict | None = None, profile: str | None = None, workspace_client=None) -> str:
     """Short-lived OAuth token for the Lakebase endpoint, issued for whoever the Databricks client is signed in as.
     `profile` is a ~/.databrickscfg profile (None inside a Databricks job: it uses the job's own identity)."""
     lb = lb or lakebase_config()
-    if workspace_client is None:
-        from databricks.sdk import WorkspaceClient
-        workspace_client = WorkspaceClient(profile=profile) if profile else WorkspaceClient()
+    workspace_client = workspace_client or _client(profile)
     cred = workspace_client.postgres.generate_database_credential(endpoint=lb["endpoint_path"])
     if not cred.token:
         raise RuntimeError("no token returned for " + lb["endpoint_path"])
@@ -107,10 +122,14 @@ def connect(**params):
 
 
 def connect_lakebase(lb: dict | None = None, profile: str | None = None, token: str | None = None,
-                     tries: int = 5, wait: float = 6.0, log=print):
+                     tries: int = 5, wait: float = 6.0, log=print, user: str | None = None):
     """Connect to Lakebase with an OAuth token. Retries a few times: a compute that scaled to zero needs a moment."""
     lb = lb or lakebase_config()
-    token = token or get_token(lb, profile)
+    w = None
+    if not token or not (user or os.environ.get("CME_LAKEBASE_USER") or lb.get("user")):
+        w = _client(profile)
+    token = token or get_token(lb, profile, workspace_client=w)
+    lb = {**lb, "user": resolve_user(lb, user, profile, workspace_client=w)}
     params = connection_params(lb, token)
     last = None
     for i in range(1, tries + 1):
@@ -196,11 +215,11 @@ def table_report(conn, schema: str) -> list[tuple[str, int]]:
     return out
 
 
-def run_lakebase(profile: str | None = None, cfg: dict | None = None, log=print) -> dict:
+def run_lakebase(profile: str | None = None, cfg: dict | None = None, log=print, user: str | None = None) -> dict:
     """Token -> connect -> migrate -> report. Returns {applied, tables, server, user}."""
     lb = lakebase_config(cfg)
-    log(f"Lakebase {lb['host']} db={lb['database']} user={lb['user']} schema={lb['schema']} (OAuth token login)")
-    conn = connect_lakebase(lb, profile=profile, log=log)
+    log(f"Lakebase {lb['host']} db={lb['database']} schema={lb['schema']} (OAuth token login)")
+    conn = connect_lakebase(lb, profile=profile, log=log, user=user)
     try:
         cur = conn.cursor()
         cur.execute("SELECT version(), current_user")
@@ -219,6 +238,7 @@ def main(argv=None) -> int:
     p.add_argument("--list", action="store_true", help="list migrations and exit (no connection)")
     p.add_argument("--env", action="store_true", help="use PG* env vars (no token) instead of Lakebase")
     p.add_argument("--schema", default=None, help="schema to use (default: lakebase.schema in config/dev.yaml)")
+    p.add_argument("--user", default=None, help="Postgres role (default: env CME_LAKEBASE_USER, else the current Databricks user)")
     p.add_argument("--profile", default=None, help="Databricks CLI profile (default: workspace.profile in config/dev.yaml)")
     a = p.parse_args(argv)
     migs = list_migrations()
@@ -238,7 +258,7 @@ def main(argv=None) -> int:
             conn.close()
         print(f"{len(done)} migration(s) applied" if done else "up to date")
         return 0
-    res = run_lakebase(profile=a.profile or cfg.get("workspace", {}).get("profile"), cfg=cfg)
+    res = run_lakebase(profile=a.profile or cfg.get("workspace", {}).get("profile"), cfg=cfg, user=a.user)
     print(f"{len(res['applied'])} migration(s) applied" if res["applied"] else "up to date")
     for t, n in res["tables"]:
         print(f"  {t}: {n} rows")

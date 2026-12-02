@@ -279,3 +279,22 @@ def test_green_constraint_file_and_no_drop_table():
     assert not any("findings_band_ck" in p.read_text(encoding="utf-8") for p in later)
     for p in DDL_DIR.glob("*.sql"):
         assert "DROP TABLE" not in p.read_text(encoding="utf-8").upper(), p.name
+
+
+def test_dq_check_fails_batch_on_null_placement_id():
+    import pytest
+    from uc1_ad_revenue.jobs.generate import DQ_SQL, run_dq_checks
+
+    class Res:
+        def __init__(self, n): self.n = n
+        def collect(self): return [{"check_name": "delivery_1p.placement_id is null", "bad_rows": self.n}]
+
+    class Spark:
+        def __init__(self, n): self.n, self.sql_seen = n, []
+        def sql(self, s): self.sql_seen.append(s); return Res(self.n)
+
+    ok = Spark(0)
+    run_dq_checks(ok, {})
+    assert "placement_id IS NULL" in ok.sql_seen[0] and DQ_SQL.exists()
+    with pytest.raises(SystemExit, match="placement_id"):
+        run_dq_checks(Spark(3), {})

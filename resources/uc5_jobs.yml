@@ -36,3 +36,6 @@ resources:
           environment_key: default
           spark_python_task:
             python_file: ../src/uc5_venue_studio/jobs/lakebase_check.py
+            parameters:
+              - --user
+              - ${var.lakebase_user}

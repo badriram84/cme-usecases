@@ -17,6 +17,9 @@ variables:
   warehouse_id:
     description: SQL warehouse ID
     default: 8cae1375ed5b12a8
+  lakebase_user:
+    description: Postgres role for Lakebase logins (default is the Databricks user running the deploy; nothing personal is stored in the repo)
+    default: ${workspace.current_user.userName}
   llm_small:
     description: Small LLM serving endpoint
     default: databricks-gpt-oss-20b
