@@ -91,12 +91,12 @@ def version_summary(version_id: int) -> dict:
 
 
 def rollback(event_id: str, to_version_id: int, user: str) -> dict:
-    """A new version copied from an older one. Nothing is deleted or overwritten; the new version's parent is the one copied."""
+    """A new (published, not draft) version copied from an older one. Nothing is deleted or overwritten; the new version's parent is the one copied."""
     st = store()
     old = st.get(to_version_id)
     if old.event_id != event_id:
         raise ValueError("version belongs to a different event")
-    new = st.add_version(event_id, old.state, parent_version_id=to_version_id, created_by=user, note=f"rollback: copy of version {old.version_no}")
+    new = st.add_version(event_id, old.state, parent_version_id=to_version_id, status="published", created_by=user, note=f"rollback: copy of version {old.version_no}")
     return new.meta()
 
 

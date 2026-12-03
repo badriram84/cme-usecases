@@ -31,6 +31,8 @@ Two use cases on Databricks sharing one core library:
 - The IDE Databricks bundle panel works only when uc1/ or uc5/ is opened as its own folder; the repo root has no databricks.yml.
 - Truth comes from generator parameters, never from engine output; floors are set before a run.
 
+- App deploy (UC5 Studio): `powershell -File scripts/deploy_uc5_app.ps1` (vendors src/ and config/ into uc5/app, `bundle deploy`, then `databricks apps deploy cme-uc5-studio`). `uc5_app_smoke` runs as the deploying user: Free Edition refuses `run_as` the app's service principal (403, needs servicePrincipal.user); a Diagnostics page in the app is the open alternative.
+
 ## Layout
 - `uc1/databricks.yml`, `uc1/resources/*.yml` (bundle cme_uc1_ad_revenue) and `uc5/databricks.yml`, `uc5/resources/*.yml` (bundle cme_uc5_venue_studio): bundles and jobs
 - `src/<pkg>/jobs/*.py`: job entry points

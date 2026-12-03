@@ -1,28 +1,26 @@
-"""Feature A: plain English -> typed manifest edits.
+"""Feature A: plain English -> typed manifest edits. Design rule: the model extracts; code normalizes and verifies; the engine decides.
 
-Flow: guard words -> LLM (small, small with the error, mid) -> JSON parse -> schema validation -> dry run through the typed-edit
-engine on a scratch copy (all-or-nothing, M1-M11) -> preview diff. Nothing is saved unless confirm=True AND the dry run was clean.
-Guards in code, not in the prompt: every value of an edit must trace to the request text or a Python resolver (provenance; a value that
-does not trace becomes a question, never an edit, never retried); a deterministic detector knows which fields a request lacks, so a
-question from the small model about a complete request escalates once to mid. Section existence is decided by the engine (M5).
-A check rejection (M-code) is final: the request conflicts with the manifest, so the reply is a block with the codes, not a retry.
-The LLM never sees the full manifest and never computes anything; the seat counts in the preview come from the engine."""
+Flow: price-word pre-filter -> LLM (small, small with the shape error, mid: only when the JSON fails the schema twice) -> ops with
+{value, source} per field -> edit_verify (source in the request, value follows from source, dates computed by the date grammar, rows and
+sections normalized) -> a required field with no verified source becomes a TEMPLATE question from code (the model never writes a question, and a
+model question about a verified field does not exist) -> verified ops go through the typed-edit engine on a scratch copy (all-or-nothing,
+M1-M11; an unknown section or row is blocked with M5, not asked) -> preview diff. Nothing is saved unless confirm=True AND the dry run was clean.
+A check rejection (M-code) is final. The LLM never sees the full manifest and never computes anything; seat counts come from the engine."""
 import datetime as dt
 import re
 from collections import Counter
 from dataclasses import dataclass, field
 
 from core import llm
+from uc5_venue_studio.configs import load_edit_resolvers
 from uc5_venue_studio.llm import edit_prompt
-from uc5_venue_studio.llm.ambiguity import analyse
-from uc5_venue_studio.llm.resolvers import provenance_resolvers
-from uc5_venue_studio.llm.dates import resolve_dates
+from uc5_venue_studio.llm.edit_schema import parse_reply
+from uc5_venue_studio.llm.edit_verify import verify_ops
 from uc5_venue_studio.llm.inventory import inventory_text
 from uc5_venue_studio.manifest.checks import load_check_config
 from uc5_venue_studio.manifest.ops import apply_ops, validate_ops
 from uc5_venue_studio.manifest.store import MemoryStore
 
-STEPS = [("small", False), ("small", True), ("mid", True)]
 # money words: a price change is never an edit here (set_price_level, a level number, is the only price-related edit)
 _PRICE_WORDS = re.compile(r"(%|\bpercent\b|\bhalf price\b|\bdiscount|\bcheaper\b|\bpricier\b|\braise (the )?price|\blower (the )?price|\bmark ?up\b|\bmark ?down\b|\$\s*\d)", re.I)
 STATUS = ("preview", "applied", "clarify", "blocked", "rephrase")
@@ -40,9 +38,10 @@ class EditProposal:
     warnings: list = field(default_factory=list)
     version: object = None            # new draft ManifestVersion when applied
     attempts: int = 0
-    block: str | None = None          # "provenance" when edits were stopped because a value does not trace to the request
-    untraced: list = field(default_factory=list)
-    escalated: bool = False           # the small model asked a question the detector found unnecessary; mid decided
+    block: str | None = None          # "unverified" when a question was asked because a field the model offered did not verify against the request
+    untraced: list = field(default_factory=list)       # (op number, field) pairs offered by the model that did not verify
+    sourced: list = field(default_factory=list)        # verified ops with the request words behind every field (display and audit)
+    escalated: bool = False           # the small model failed the schema twice and mid answered
     tiers: list = field(default_factory=list)
     tokens_in_prompt: int = 0
     text: str = ""
@@ -67,53 +66,41 @@ def dry_run(store, version_id, edits, cfg=None):
     return apply_ops(sc, vid, edits, created_by="dry_run", cfg=cfg or load_check_config())
 
 
+def steps_for(tier: str) -> list:
+    """Retry with the shape error once, then mid; mid is reached only after the chosen tier's JSON failed the schema twice."""
+    return [(tier, False), (tier, True)] + ([("mid", True)] if tier != "mid" else [])
+
+
+def _clarify(question: str, **kw) -> EditProposal:
+    return EditProposal("clarify", question=question, **kw)
+
+
 def propose_edits(store, version_id, text: str, *, today: dt.date, llm_cfg: dict, log, client=None, confirm: bool = False,
-                  created_by: str = "studio", request_id: str | None = None, check_cfg: dict | None = None) -> EditProposal:
-    """See the module doc. `store` holds the manifest version; `log` is a core.llm.CallLog."""
+                  created_by: str = "studio", request_id: str | None = None, check_cfg: dict | None = None, tier: str = "small") -> EditProposal:
+    """See the module doc. `store` holds the manifest version; `log` is a core.llm.CallLog; `tier` is the tier the policy starts with."""
+    rcfg = load_edit_resolvers()
     if _PRICE_WORDS.search(text) and not re.search(r"price level", text, re.I):
-        return EditProposal("clarify", question="Prices cannot be changed here. Which seats should be killed, held or moved to which price level?")
+        return _clarify(rcfg["price_template"])
     st = store.get(version_id).state
-    text = resolve_dates(text, today, st.event_date)      # relative dates become ISO dates in Python, before the model sees them
     inv = inventory_text(st, text)
     prompt_tokens = llm.estimate_tokens("".join(m["content"] for m in edit_prompt.build_messages(text, inv, today, None, st.event_date)))
-    gap = analyse(text)
-    state: dict = {"final": None, "calls": 0, "escalated": False}
+    got: dict = {}
 
-    def validate(parsed):
-        state["calls"] += 1
-        if isinstance(parsed, dict):
-            q = parsed.get("clarify")
-            if isinstance(q, str) and q.strip():
-                if state["calls"] == 1 and gap.complete:      # nothing is missing or unknown: the question was not needed
-                    state["escalated"] = True
-                    raise llm.Escalate("mid", "clarify_but_complete")
-                state["final"] = EditProposal("clarify", question=q.strip(), escalated=state["escalated"])
-                return []
-            return ["an object reply must be {\"clarify\": \"question\"}"]
-        errs = validate_ops(parsed)
-        if errs:
-            return errs
-        bad = llm.check_provenance(parsed, text, provenance_resolvers())
-        if bad:       # final: a value the request never gave. Ask for it instead of editing.
-            q = gap.question() if gap.missing or gap.unknown else "I could not find " + ", ".join(sorted({b.field for b in bad})) + " in your request. Please state it."
-            state["final"] = EditProposal("clarify", question=q, block="provenance", untraced=[str(b) for b in bad], escalated=state["escalated"])
-            return []
-        res = dry_run(store, version_id, parsed, check_cfg)
-        if res.rejected:   # a real conflict with the manifest: final, never retried into something else
-            codes = sorted({c for r in res.rejected for c in r["codes"]})
-            state["final"] = EditProposal("blocked", edits=parsed, codes=codes, escalated=state["escalated"], reason="; ".join(f"op {r['index'] + 1}: " + ", ".join(r["reasons"]) for r in res.rejected))
-            return []
-        state["final"] = EditProposal("preview", edits=parsed, escalated=state["escalated"], diff=res.diff, diff_summary=summarize_diff(res.diff), warnings=res.warnings, codes=sorted({c for w in res.warnings for c in w["codes"]}))
-        return []
+    def validate(parsed):       # schema only: a verification failure is never retried into something else
+        ops, unclear, errs = parse_reply(parsed)
+        got.update(ops=ops, unclear=unclear)
+        return errs
 
-    pol = llm.run_policy("edits", STEPS, lambda err: edit_prompt.build_messages(text, inv, today, err, st.event_date), validate, llm_cfg, log,
+    pol = llm.run_policy("edits", steps_for(tier), lambda err: edit_prompt.build_messages(text, inv, today, err, st.event_date), validate, llm_cfg, log,
                          client=client, request_id=request_id)
-    out = state["final"] if pol.ok and state["final"] else EditProposal("rephrase", reason=f"could not turn that into a valid edit ({pol.error or 'no reply'}); please rephrase")
-    out.attempts, out.tiers, out.tokens_in_prompt = pol.attempts, pol.tiers, prompt_tokens
-    out.escalated = out.escalated or state["escalated"]
-    out.text = text      # the request after date resolution: what provenance was checked against
-    if out.status == "preview" and not out.edits:
-        out.status, out.reason = "rephrase", "no edits found in the reply; please rephrase"
+    escalated = pol.ok and pol.tiers[-1] == "mid" and tier != "mid"
+    if not pol.ok:
+        out = EditProposal("rephrase", reason=f"could not turn that into a valid edit ({pol.error or 'no reply'}); please rephrase")
+    elif not got["ops"]:
+        out = _clarify(rcfg["unclear_templates"].get(got["unclear"], rcfg["unclear_templates"]["other"]))
+    else:
+        out = _decide(store, version_id, text, got["ops"], st, today, check_cfg)
+    out.attempts, out.tiers, out.tokens_in_prompt, out.escalated, out.text = pol.attempts, pol.tiers, prompt_tokens, escalated, text
     if confirm and out.status == "preview":
         res = apply_ops(store, version_id, out.edits, created_by=created_by, note=f"plain-English edit: {text[:200]}", cfg=check_cfg or load_check_config())
         if res.rejected or res.version is None:     # cannot happen after a clean dry run on the same state; refuse rather than guess
@@ -121,3 +108,20 @@ def propose_edits(store, version_id, text: str, *, today: dt.date, llm_cfg: dict
                                 attempts=out.attempts, tiers=out.tiers)
         out.status, out.version = "applied", res.version
     return out
+
+
+def _decide(store, version_id, text, ops, st, today, check_cfg) -> EditProposal:
+    """Verified ops -> question (a required field has no verified source) | blocked (the engine's checks) | preview."""
+    v = verify_ops(ops, text, today, st.event_date)
+    offered = [(i + 1, f) for i, f in v.missing if isinstance(ops[i].get(f), dict) or (f == "party_or_range" and any(k in ops[i] for k in ("party", "section", "row", "seat_from", "seat_to")))]
+    if v.missing:
+        return _clarify(v.question(), block="unverified" if offered else None, untraced=[f"op {i}: {f}" for i, f in offered], edits=[], sourced=v.sourced)
+    errs = validate_ops(v.edits)
+    if errs:
+        return EditProposal("rephrase", reason="; ".join(errs[:3]), edits=v.edits, sourced=v.sourced)
+    res = dry_run(store, version_id, v.edits, check_cfg)
+    if res.rejected:      # a real conflict with the manifest (an unknown section or row is M5): final, never retried
+        codes = sorted({c for r in res.rejected for c in r["codes"]})
+        return EditProposal("blocked", edits=v.edits, codes=codes, sourced=v.sourced, reason="; ".join(f"op {r['index'] + 1}: " + ", ".join(r["reasons"]) for r in res.rejected))
+    return EditProposal("preview", edits=v.edits, sourced=v.sourced, diff=res.diff, diff_summary=summarize_diff(res.diff), warnings=res.warnings,
+                        codes=sorted({c for w in res.warnings for c in w["codes"]}))

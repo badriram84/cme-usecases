@@ -11,7 +11,12 @@ def _fmt(kind: str, v) -> str:
         return f"${abs(float(v)):,.2f}"
     if kind == "pct":
         return f"{abs(float(v)):.1f}%"
+    if kind == "word":
+        return {"increase": "up", "decrease": "down"}[v]
     return str(v)
+
+
+FIGURES = [k for k, kind in CFG["placeholders"].items() if kind in ("money", "pct")]      # placeholders that carry a card number
 
 
 def placeholder_values(card: dict) -> dict[str, str]:

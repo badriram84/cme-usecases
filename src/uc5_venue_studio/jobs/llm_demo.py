@@ -42,6 +42,8 @@ def demo_event(store, eid, base, today, cfg, log, cards, days_out):
             f"Hold section {s2} row {r2} seats 5-8 for the sponsor until Friday.",
             f"Release all sponsor holds and move section {s3} row {r3} seats 5-8 to price level 2.",
             "Hold section 105 row C seats 1-4 for the sponsor."]      # G40: no release date, so it must ask for one
+    if eid == "EVT-2002":      # blocked-edit example (also in the app): it must hit the deal capacity check M8
+        reqs.append("Release all sponsor holds and move section 103 row B seats 5-8 to price level 2.")
     cur = base["version_id"]
     for k, text in enumerate(reqs, 1):
         p = propose_edits(store, cur, text, today=today, llm_cfg=cfg, log=log, request_id=f"{eid}:demo{k}")

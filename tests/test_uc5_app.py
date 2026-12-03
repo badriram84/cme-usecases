@@ -35,12 +35,10 @@ def test_card_hash_is_stable_and_tier_aware():
     assert cache.card_hash(c) == cache.card_hash({"b": [2], "a": 1}) != cache.card_hash(c, "mid")
 
 
-def test_describe_edits_marks_provenance():
-    text = "Kill section 105 row C seats 5 to 8, the camera goes there."
-    edit = {"op": "kill_range", "section": "105", "row": "C", "seat_from": 5, "seat_to": 8, "reason": "camera", "status": "confirmed"}
-    d = llm.describe_edits([edit], text)[0]
-    src = {f["field"]: f["source"] for f in d["fields"]}
-    assert d["title"] == "Kill seats" and src["section"] == src["row"] == src["seat_from"] == "your words" and src["status"] == "default"
+def test_describe_edits_shows_the_words_behind_every_field():
+    sourced = [{"op": "kill_range", "section": {"value": "105", "source": "section 105"}, "reason": {"value": "camera", "source": "the camera"}}]
+    d = llm.describe_edits(sourced)[0]
+    assert d["title"] == "Kill seats" and {f["field"]: f["from your words"] for f in d["fields"]} == {"section": "section 105", "reason": "the camera"}
 
 
 def test_block_words_name_the_check_in_plain_words():
@@ -98,7 +96,7 @@ def test_rollback_is_a_new_version_copied_from_the_old_one(monkeypatch):
     v2 = ms.add_version(st2.event_id, st2, parent_version_id=v1.version_id)
     monkeypatch.setattr(lakebase, "store", lambda: ms)
     new = lakebase.rollback(st.event_id, v1.version_id, "tester")
-    assert new["version_no"] == 3 and new["parent_version_id"] == v1.version_id and "rollback" in new["note"]
+    assert new["version_no"] == 3 and new["parent_version_id"] == v1.version_id and "rollback" in new["note"] and new["status"] == "published"      # a normal version, not a draft
     assert ms.diff(v1.version_id, new["version_id"]) == [] and len(ms.diff(v2.version_id, new["version_id"])) == 1
     assert [v["version_no"] for v in ms.versions(st.event_id)] == [1, 2, 3]       # nothing deleted or overwritten
 
@@ -106,7 +104,7 @@ def test_rollback_is_a_new_version_copied_from_the_old_one(monkeypatch):
 def test_why_this_price_is_cached_by_card_hash(monkeypatch):
     import uc5_venue_studio.llm.explain as ex
     n = []
-    monkeypatch.setattr(ex, "explain", lambda card, cfg, log, request_id=None: (n.append(1), {"text": "t", "source": "fallback", "reason": "x"})[1])
+    monkeypatch.setattr(ex, "explain", lambda card, cfg, log, request_id=None, tier_name="small": (n.append(1), {"text": "t", "source": "fallback", "reason": "x"})[1])
     monkeypatch.setattr(warehouse, "insert_llm_calls", lambda rows: len(rows))
     llm._WHY.clear()
     card = {"section": "105", "k": 1}
@@ -116,10 +114,12 @@ def test_why_this_price_is_cached_by_card_hash(monkeypatch):
     assert (c1, c2, c3) == (False, True, False) and len(n) == 2 and a is b
 
 
-def test_mid_tier_points_the_small_slot_at_the_mid_endpoint():
-    cfg = llm.llm_config("mid")
-    assert cfg["tiers"]["small"]["endpoint"] == cfg["tiers"]["mid"]["endpoint"]
-    assert llm.llm_config("small")["tiers"]["small"]["endpoint"] != cfg["tiers"]["mid"]["endpoint"]
+def test_tier_selector_maps_small_and_mid_to_their_own_endpoints_with_no_slot_swap():
+    cfg = llm.llm_config()
+    assert cfg["tiers"]["small"]["endpoint"] != cfg["tiers"]["mid"]["endpoint"]
+    assert llm._check_tier("mid") == "mid" and llm._check_tier("small") == "small"
+    with pytest.raises(ValueError):
+        llm._check_tier("big")
 
 
 ALLOWED = {"streamlit", "pandas", "uuid", "ui", "services"}

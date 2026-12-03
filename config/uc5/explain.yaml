@@ -1,7 +1,8 @@
 # "Why this price" (src/uc5_venue_studio/llm/explain*.py). The model returns {"text": "..."} with placeholders; Python fills them from the card.
-# Values are shown without a minus sign (the text says up or down in words). money = $1,234.50, pct = 10.0%, text = as is.
+# Values are shown without a minus sign (the text says up or down in words). money = $1,234.50, pct = 10.0%, word = up/down from the card's direction, text = as is.
 placeholders:
   section: text
+  direction: word          # card direction increase/decrease -> up/down
   current_price: money
   recommended_price: money
   change_amount: money

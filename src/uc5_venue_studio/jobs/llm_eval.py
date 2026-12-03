@@ -38,7 +38,7 @@ from uc5_venue_studio.scoring.llm_suite import HOLDOUT, HOLDOUT_V2, edit_rows, e
 
 ROOT = SRC.parent
 SQL = ROOT / "sql" / "uc5"
-BUDGETS = {"edits": {"in": 2300, "out": 150}, "explain": {"in": 1200, "out": 200}}
+BUDGETS = {"edits": {"in": 2300, "out": 250}, "explain": {"in": 1200, "out": 200}}
 WORKERS = 4
 
 
@@ -57,7 +57,7 @@ def run_edits(golden, state, llm_cfg, log, client=None):
         bad = prov = 0
         if p.status == "applied":     # independent re-check: the applied ops must pass the schema and a dry run from the same start, and every value must trace
             bad = int(bool(validate_ops(p.edits)) or bool(dry_run(store, v.version_id, p.edits).rejected))
-            prov = int(bool(llm.check_provenance(p.edits, p.text, provenance_resolvers())))
+            prov = int(bool(llm.check_provenance(p.edits, p.text, provenance_resolvers(date.fromisoformat(g["today"]), state.event_date))))
         return judge_edit(g, p, ), bad, p, prov
     with ThreadPoolExecutor(WORKERS) as ex:
         return list(ex.map(one, golden))
@@ -134,9 +134,9 @@ def run(spark, catalog: str, schema: str, days_out: int | None = None, endpoints
     rows = (er(res["v2"], "llm_edits") + er(res["v1"], "llm_edits_holdout_v1") + er(res["dev"], "llm_edits_dev")
             + explain_rows(shown["d_gate"], len(incons["d_gate"]), suite="llm_explain") + explain_rows(shown["d_info"], len(incons["d_info"]), suite="llm_explain_info_d14"))
     for name, rs, gold in (("V2", res["v2"], v2), ("V1", res["v1"], v1), ("DEV", res["dev"], dev)):
-        blocks = [r[0] for r in rs if r[0]["block"] == "provenance"]
+        blocks = [r[0] for r in rs if r[0]["block"] == "unverified"]
         esc = [r[0] for r in rs if r[0]["escalated"]]
-        print(f"{name}: provenance blocks {len(blocks)}; escalations to mid {len(esc)} -> outcomes {[(e['id'], e['status'], 'ok' if e['ok'] else 'WRONG') for e in esc]}")
+        print(f"{name}: questions after an unverified field {len(blocks)}; escalations to mid (schema failed twice) {len(esc)} -> outcomes {[(e['id'], e['status'], 'ok' if e['ok'] else 'WRONG') for e in esc]}")
     spark.createDataFrame(rows, STAGE_DDL).createOrReplaceTempView("stg_eval")
     for stmt in load_statements(SQL / "score" / "10_write_eval.sql", values):
         spark.sql(stmt)

@@ -1,5 +1,4 @@
-"""Plain-English edits and "why this price", through the existing pipelines (propose_edits, explain). The tier selector swaps which endpoint the
-'small' slot calls; every call is logged to llm_calls with the tier that was chosen. No engine logic here."""
+"""Plain-English edits and "why this price", through the existing pipelines (propose_edits, explain). The tier selector (small or mid) is passed to the pipelines by name; every call is logged to llm_calls with the tier that was chosen. No engine logic here."""
 import datetime as dt
 
 from services import settings, warehouse
@@ -14,38 +13,27 @@ CODE_WORDS = {"M1": "a kill overlaps a hold", "M2": "a seat is in two holds", "M
               "M10": "a price level would end up with no seats", "M11": "a kill or second hold would land on an accessible or companion seat"}
 
 
-def llm_config(tier: str = "small") -> dict:
+TIERS = ("small", "mid")
+
+
+def llm_config() -> dict:
+    """The shared tier config with this app's endpoints. The selected tier is passed to the pipelines by name; no slot is swapped, so every
+    llm_calls row carries the tier whose endpoint was called."""
     from core import llm
-    cfg = llm.load_llm_config(endpoints=settings.endpoints())
-    if tier == "mid":      # the pipelines call the 'small' slot first; the selector points that slot at the mid endpoint
-        cfg["tiers"]["small"] = dict(cfg["tiers"]["mid"])
-    return cfg
+    return llm.load_llm_config(endpoints=settings.endpoints())
 
 
-def _tagged(log, tier: str, cfg: dict, start: int) -> list[dict]:
-    """The rows this call added, with the selected tier written in the tier column when the endpoint is that tier's."""
-    ep = settings.endpoints()[tier]
-    rows = log.rows[start:]
-    for r in rows:
-        if r["model"] == ep:
-            r["tier"] = tier
-    return rows
+def _check_tier(tier: str) -> str:
+    if tier not in TIERS:
+        raise ValueError(f"tier must be one of {TIERS}")
+    return tier
 
 
-def describe_edits(edits: list, text: str) -> list[dict]:
-    """Readable form of typed edits with provenance per field: a value found in the request by a Python resolver is 'your words',
-    anything else is a default the engine fills in."""
-    from uc5_venue_studio.llm.resolvers import provenance_resolvers
-    res = provenance_resolvers()
+def describe_edits(sourced: list) -> list[dict]:
+    """Readable form of the verified ops: every field with the words of the request it came from (a date shows the computed value)."""
     out = []
-    for e in edits:
-        fields = []
-        for k, v in e.items():
-            if k == "op":
-                continue
-            traced = k in res and str(v) in {str(x) for x in res[k](text)}
-            src = "your words" if traced and not (k == "status" and v == "confirmed") else "default"      # a kill is confirmed unless you say tentative
-            fields.append({"field": k, "value": v, "source": src})
+    for e in sourced:
+        fields = [{"field": k, "value": v["value"], "from your words": v["source"]} for k, v in e.items() if k != "op"]
         out.append({"title": LABELS.get(e["op"], e["op"]), "op": e["op"], "fields": fields})
     return out
 
@@ -58,10 +46,10 @@ def preview_edit(store, version_id: int, text: str, tier: str, user: str, reques
     """(EditProposal, call rows). Nothing is saved. Rows are already appended to llm_calls."""
     from core import llm
     from uc5_venue_studio.llm.edits import propose_edits
-    cfg = llm_config(tier)
+    cfg = llm_config()
     log = llm.CallLog(cfg)
-    p = propose_edits(store, version_id, text, today=today or dt.date.today(), llm_cfg=cfg, log=log, request_id=request_id, created_by=user)
-    rows = _tagged(log, tier, cfg, 0)
+    p = propose_edits(store, version_id, text, today=today or dt.date.today(), llm_cfg=cfg, log=log, request_id=request_id, created_by=user, tier=_check_tier(tier))
+    rows = log.rows
     warehouse.insert_llm_calls(rows)
     return p, rows
 
@@ -86,10 +74,10 @@ def why_this_price(card: dict, tier: str, request_id: str):
     key = card_hash(card, tier)
     if key in _WHY:
         return _WHY[key], [], True
-    cfg = llm_config(tier)
+    cfg = llm_config()
     log = llm.CallLog(cfg)
-    out = explain(card, cfg, log, request_id=request_id)
-    rows = _tagged(log, tier, cfg, 0)
+    out = explain(card, cfg, log, request_id=request_id, tier_name=_check_tier(tier))
+    rows = log.rows
     warehouse.insert_llm_calls(rows)
     _WHY[key] = out
     return out, rows, False

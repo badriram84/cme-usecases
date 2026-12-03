@@ -14,3 +14,22 @@ reason_synonyms:
   sightline: [sightline, sight line, obstructed, obstruction, blocked view, view is blocked, view blocked, restricted view, limited view, partial view, lighting rig, light rig, lighting tower, rigging, pillar, support beam, scoreboard]
 # "other" / "(other)" names the category literally (not when it is just a word like "other seats").
 other_literal_not_before: [seat, seats, section, sections, row, rows, side, than, half, end, hold, holds, party, parties, team, sponsor, promoter, venue, artist]
+# Date grammar (llm/date_grammar.py): the model only quotes the words; code computes the date. Weekday for "end of week".
+dates: {week_end: sunday}
+# Questions come from code. A required field with no verified source gets its name here; one question lists every missing field.
+field_names:
+  section: section (for example 116 or F2)
+  row: row letter
+  seat_from: first seat number
+  seat_to: last seat number
+  reason: reason (camera, stage, sound, sightline or other)
+  party: party (artist, promoter, sponsor, team or venue)
+  release_date: release date (for example "until Friday" or "until Dec 12")
+  price_level: price level number
+  party_or_range: party, or section, row and seats
+# The model may flag a request it cannot express with an `unclear` reason code; code answers with the template (never a model-written question).
+unclear_templates:
+  out_of_scope: "That is not something I can do here. I can kill or unkill seats, hold or release seats, or move seats to a price level."
+  no_edit: "Which edit do you mean? I can kill, unkill, hold or release seats, or move seats to a price level."
+  other: "I could not turn that into an edit. Please say which seats and what should happen to them."
+price_template: "Prices cannot be changed here. Which seats should be killed, held or moved to which price level?"
