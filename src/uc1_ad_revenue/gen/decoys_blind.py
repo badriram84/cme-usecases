@@ -205,6 +205,10 @@ def _prepare_pool(c, t):
     open_lms = {(x["line"]["order_line_id"], x["ms"]): x for x in c.lms if free(x)}
     cand = inv[(~inv["credit_memo_flag"].astype(bool)) & inv["order_line_id"].notna()].copy()
     cand["_key"] = list(zip(cand["order_line_id"], cand["period_start"]))
+    # payment terms (tolerance, early-pay discount, bank-fee) are order-level: an order whose invoice carries a planted payment gap never gets one
+    reg = c.lms[0]["reg"]
+    paid_orders = {"ORD-" + iid.split("-")[2] for iid, own in reg.invoices.items() if own == "payments"}
+    cand = cand[~cand["order_line_id"].str.rsplit("-", n=1).str[0].isin(paid_orders)]
     cand = cand[cand["_key"].isin(open_lms)].sort_values("billed_amount", ascending=False).drop_duplicates("invoice_id")
     for _, r in cand.iterrows():
         iid = r["invoice_id"]

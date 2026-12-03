@@ -78,3 +78,13 @@ def test_flight_trim_needs_an_end_date_amendment():
     orders = ds.tables["orders"].set_index("order_line_id")
     for lid in trims["order_line_id"]:     # the order keeps its booked end date: the trim is the amendment, not the booking shape
         assert pd.Timestamp(orders.loc[lid, "end_date"]) == pd.Timestamp(orders.loc[lid, "end_date"]) + pd.offsets.MonthEnd(0)
+
+
+def test_payment_terms_never_sit_on_an_order_with_a_planted_payment_gap():
+    """A tolerance or discount term on the order would make a planted short pay legitimate: the registry keeps them apart."""
+    ds = build_dataset(load_gen_config(small=False, hard_mode=True, holdout=True))
+    tf = ds.truth.to_frame()
+    paid = {"ORD-" + i.split("-")[2] for i in tf[tf["gap_code"].isin(["overpaid", "underpaid"])]["invoice_id"]}
+    o = ds.tables["orders"]
+    termed = o[o.get("payment_tolerance_pct").notna() | o.get("early_pay_discount_pct").notna()]
+    assert len(termed) and not (set(termed["order_line_id"].str.rsplit("-", n=1).str[0]) & paid)
