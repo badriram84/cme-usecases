@@ -23,14 +23,15 @@ from uc5_venue_studio.configs import load_guardrails  # noqa: E402
 from uc5_venue_studio.forecast.comparables import load_forecast_config  # noqa: E402
 from uc5_venue_studio.gen.model import build_dataset, load_gen_config  # noqa: E402
 from uc5_venue_studio.jobs.score import STAGE_DDL  # noqa: E402
-from uc5_venue_studio.llm.cards import build_card, rank_top  # noqa: E402
+from uc5_venue_studio.llm.cards import build_card_ex, card_consistency, rank_top  # noqa: E402
 from uc5_venue_studio.llm.edits import dry_run, propose_edits  # noqa: E402
 from uc5_venue_studio.llm.explain import explain  # noqa: E402
+from uc5_venue_studio.llm.resolvers import provenance_resolvers  # noqa: E402
 from uc5_venue_studio.manifest.inputs import inputs_from_dataset  # noqa: E402
 from uc5_venue_studio.manifest.model import build  # noqa: E402
 from uc5_venue_studio.manifest.ops import validate_ops  # noqa: E402
 from uc5_venue_studio.manifest.store import MemoryStore  # noqa: E402
-from uc5_venue_studio.scoring.llm_suite import edit_rows, explain_rows, judge_edit, load_golden, usage_summary  # noqa: E402
+from uc5_venue_studio.scoring.llm_suite import HOLDOUT, edit_rows, explain_rows, judge_edit, load_golden, usage_summary  # noqa: E402
 
 ROOT = SRC.parent
 SQL = ROOT / "sql" / "uc5"
@@ -50,12 +51,21 @@ def run_edits(golden, state, llm_cfg, log, client=None):
         v = store.add_version(g["event_id"], state, created_by="eval")
         p = propose_edits(store, v.version_id, g["request"], today=date.fromisoformat(g["today"]), llm_cfg=llm_cfg, log=log, client=client,
                           confirm=True, created_by="llm_eval", request_id=g["id"])
-        bad = 0
-        if p.status == "applied":     # independent re-check: the applied ops must pass the schema and a dry run from the same start
+        bad = prov = 0
+        if p.status == "applied":     # independent re-check: the applied ops must pass the schema and a dry run from the same start, and every value must trace
             bad = int(bool(validate_ops(p.edits)) or bool(dry_run(store, v.version_id, p.edits).rejected))
-        return judge_edit(g, p), bad, p
+            prov = int(bool(llm.check_provenance(p.edits, p.text, provenance_resolvers())))
+        return judge_edit(g, p, ), bad, p, prov
     with ThreadPoolExecutor(WORKERS) as ex:
         return list(ex.map(one, golden))
+
+
+class _Inputs(list):
+    """The (event, section, card) list; `.dropped` maps a card to the reason codes the card build removed because its own numbers contradict them."""
+
+    def __init__(self):
+        super().__init__()
+        self.dropped = {}
 
 
 def explain_inputs(spark, fq: str, d: int, n: int):
@@ -71,7 +81,13 @@ def explain_inputs(spark, fq: str, d: int, n: int):
     sig["resale_vs_event_median"] = sig["resale_ratio"] / sig.groupby("event_id")["resale_ratio"].transform("median")   # the card compares with peers, as the engine does
     top = rank_top(sig, st, n)
     step = load_guardrails()["max_step_pct"]
-    return [(r["event_id"], r["section"], build_card(r, ctx.get(r["event_id"]), d, step)) for r in top.to_dict("records")]
+    out = _Inputs()
+    for r in top.to_dict("records"):
+        card, dropped = build_card_ex(r, ctx.get(r["event_id"]), d, step)
+        out.append((r["event_id"], r["section"], card))
+        if dropped:
+            out.dropped[(r["event_id"], r["section"])] = dropped
+    return out
 
 
 def run_explain(inputs, llm_cfg, log, client=None):
@@ -105,24 +121,41 @@ def run(spark, catalog: str, schema: str, days_out: int | None = None, endpoints
     llm_cfg = llm.load_llm_config(endpoints=endpoints)
     d = int(days_out if days_out is not None else load_forecast_config()["decision_days_out"])
     log = llm.CallLog(llm_cfg)
-    golden = load_golden()
-    results = run_edits(golden, base_manifest(golden[0]["event_id"]), llm_cfg, log, client)
-    print(f"edits: {len(results)} requests in {time.time() - t0:.0f}s")
+    hold, dev = load_golden(HOLDOUT), load_golden()
+    state0 = base_manifest(hold[0]["event_id"])
+    results = run_edits(hold, state0, llm_cfg, log, client)
+    print(f"holdout edits: {len(results)} requests in {time.time() - t0:.0f}s")
+    t_dev = time.time()
+    dev_results = run_edits(dev, state0, llm_cfg, log, client)
+    print(f"dev edits: {len(dev_results)} requests in {time.time() - t_dev:.0f}s")
     t1 = time.time()
-    shown = run_explain(explain_inputs(spark, fq, d, n_explain), llm_cfg, log, client)
+    inputs = explain_inputs(spark, fq, d, n_explain)
+    shown = run_explain(inputs, llm_cfg, log, client)
     print(f"explain: {len(shown)} cards in {time.time() - t1:.0f}s")
-    rows = edit_rows([r[0] for r in results], sum(r[1] for r in results)) + explain_rows(shown)
+    inconsistent = [(x["event_id"], x["section"], card_consistency(x["card"])) for x in shown if card_consistency(x["card"])]
+    print(f"CARD CONSISTENCY violations: {len(inconsistent)} {inconsistent[:5]}; codes dropped by the card build: {len(inputs.dropped)} cards {dict(list(inputs.dropped.items())[:8])}")
+    print(f"BANNED-PHRASE hits: {[(x['section'], x['banned']) for x in shown if x.get('banned')]}")
+    rows = (edit_rows([r[0] for r in results], sum(r[1] for r in results), sum(r[3] for r in results))
+            + edit_rows([r[0] for r in dev_results], sum(r[1] for r in dev_results), sum(r[3] for r in dev_results), suite="llm_edits_dev")
+            + explain_rows(shown, len(inconsistent)))
+    for name, rs in (("HOLDOUT", results), ("DEV", dev_results)):
+        blocks = [r[0] for r in rs if r[0]["block"] == "provenance"]
+        esc = [r[0] for r in rs if r[0]["escalated"]]
+        print(f"{name}: provenance blocks {len(blocks)}; escalations to mid {len(esc)} -> outcomes {[(e['id'], e['status'], 'ok' if e['ok'] else 'WRONG') for e in esc]}")
+        for b in blocks[:5]:
+            print(f"   BLOCK {b['id']}: {b['untraced']} | {next(g['request'] for g in (hold if name == 'HOLDOUT' else dev) if g['id'] == b['id']) [:100]}")
     spark.createDataFrame(rows, STAGE_DDL).createOrReplaceTempView("stg_eval")
     for stmt in load_statements(SQL / "score" / "10_write_eval.sql", values):
         spark.sql(stmt)
     log.flush(spark, SQL / "llm" / "10_write_llm_calls.sql", values)
     pd.set_option("display.width", 250, "display.max_colwidth", 110)
     print(pd.DataFrame(rows, columns=[c.split()[0] for c in STAGE_DDL.split(", ")])[["suite", "code", "planted", "found", "true_positives", "metric_value", "target_met"]].to_string(index=False))
-    for grp in ("valid", "ambiguous", "conflict"):
-        bad = [r[0] for r in results if r[0]["group"] == grp and not r[0]["ok"]]
-        print(f"FAILED {grp}: {len(bad)}")
-        for r in bad[:12]:
-            print("  ", r["id"], r["status"], "|", next(g["request"] for g in golden if g["id"] == r["id"])[:110], "|", r["detail"][:420])
+    for name, rs, gold in (("holdout", results, hold), ("dev", dev_results, dev)):
+        for grp in ("valid", "ambiguous", "conflict"):
+            bad = [r[0] for r in rs if r[0]["group"] == grp and not r[0]["ok"]]
+            print(f"FAILED {name} {grp}: {len(bad)}")
+            for r in bad[:12]:
+                print("  ", r["id"], r["status"], "|", next(g["request"] for g in gold if g["id"] == r["id"])[:110], "|", r["detail"][:420])
     usage = usage_summary(log.rows, BUDGETS)
     print("USAGE", json.dumps(usage, indent=1))
     for x in random.Random(5).sample(shown, min(10, len(shown))):

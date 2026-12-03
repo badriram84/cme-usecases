@@ -59,6 +59,7 @@ def run(spark, catalog, schema, user, days_out, endpoints, today: date):
         reqs = [f"Kill section {s1} row {r1} seats 5 to 8, the camera goes there.",
                 f"Hold section {s2} row {r2} seats 5-8 for the sponsor until {friday}.",
                 f"Release all sponsor holds and move section {s3} row {r3} seats 5-8 to price level 2."]
+        reqs.append("Hold section 105 row C seats 1-4 for the sponsor.")      # G40: no release date, so it must ask for one
         cur = base["version_id"]
         for k, text in enumerate(reqs, 1):
             p = propose_edits(store, cur, text, today=today, llm_cfg=cfg, log=log, request_id=f"demo{k}")

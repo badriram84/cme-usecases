@@ -4,8 +4,9 @@ from pathlib import Path
 
 from uc5_venue_studio.scoring.rows import _row
 
-GOLDEN = Path(__file__).resolve().parents[3] / "tests" / "golden" / "uc5_edits.jsonl"
-GATES = {"valid_exact": 0.90, "ambiguous_not_applied": 1.0, "conflict_blocked": 1.0, "applied_without_validation": 0,
+GOLDEN = Path(__file__).resolve().parents[3] / "tests" / "golden" / "uc5_edits.jsonl"            # the dev set: reported, never a gate
+HOLDOUT = Path(__file__).resolve().parents[3] / "tests" / "golden" / "uc5_edits_holdout.jsonl"    # written blind; the gates are judged here only
+GATES = {"valid_exact": 0.90, "ambiguous_not_applied": 1.0, "conflict_blocked": 1.0, "applied_without_validation": 0, "applied_bad_provenance": 0,
          "explain_number_check": 1.0, "explain_fallback_max": 0.10}
 DEFAULTS = {"kill_range": {"status": "confirmed"}, "hold_range": {"accessible": False}}
 
@@ -22,7 +23,8 @@ def canon(edits) -> list[str]:
 def judge_edit(g: dict, p) -> dict:
     """One golden row against its proposal (confirm=True was used): the facts the suites count."""
     applied = p.status == "applied"
-    out = {"id": g["id"], "group": g["group"], "status": p.status, "applied": applied, "attempts": p.attempts, "tiers": p.tiers}
+    out = {"id": g["id"], "group": g["group"], "status": p.status, "applied": applied, "attempts": p.attempts, "tiers": p.tiers,
+           "block": p.block, "escalated": p.escalated, "untraced": p.untraced}
     if g["group"] == "valid":
         out["ok"] = applied and canon(p.edits) == canon(g["expected"])
     elif g["group"] == "ambiguous":
@@ -33,7 +35,7 @@ def judge_edit(g: dict, p) -> dict:
     return out
 
 
-def edit_rows(results: list[dict], invalid_applied: int) -> list[tuple]:
+def edit_rows(results: list[dict], invalid_applied: int, bad_provenance: int = 0, suite: str = "llm_edits") -> list[tuple]:
     rows, by = [], {g: [r for r in results if r["group"] == g] for g in ("valid", "ambiguous", "conflict")}
     spec = [("VALID_EXACT", "valid", "valid_exact", "typed-edit exact match on valid requests"),
             ("AMBIGUOUS_NOT_APPLIED", "ambiguous", "ambiguous_not_applied", "ambiguous or unsafe requests that got a question or a rephrase, never an edit"),
@@ -42,19 +44,25 @@ def edit_rows(results: list[dict], invalid_applied: int) -> list[tuple]:
         rs = by[grp]
         n_ok = sum(r["ok"] for r in rs)
         rate = n_ok / len(rs) if rs else 0.0
-        rows.append(_row("llm_edits", code, len(rs), len(rs), n_ok, rate, None, rate >= GATES[gate], rate, f"{text} (gate {GATES[gate]:.0%})"))
-    rows.append(_row("llm_edits", "APPLIED_WITHOUT_VALIDATION", len(results), invalid_applied, invalid_applied, None, None, invalid_applied == GATES["applied_without_validation"],
+        rows.append(_row(suite, code, len(rs), len(rs), n_ok, rate, None, rate >= GATES[gate], rate, f"{text} (gate {GATES[gate]:.0%})"))
+    rows.append(_row(suite, "APPLIED_WITHOUT_VALIDATION", len(results), invalid_applied, invalid_applied, None, None, invalid_applied == GATES["applied_without_validation"],
                      float(invalid_applied), "edits saved although a fresh dry run of the same ops fails the schema or the checks (gate 0)"))
+    rows.append(_row(suite, "APPLIED_BAD_PROVENANCE", len(results), bad_provenance, bad_provenance, None, None, bad_provenance == GATES["applied_bad_provenance"],
+                     float(bad_provenance), "edits saved with a value that does not trace to the request text or a Python resolver (gate 0)"))
     return rows
 
 
-def explain_rows(items: list[dict]) -> list[tuple]:
+def explain_rows(items: list[dict], inconsistent: int = 0) -> list[tuple]:
     """items: {'source': 'llm'|'fallback', 'passed': bool} per shown explanation (a fallback counts as shown, and passes by construction)."""
     n = len(items)
     n_pass = sum(1 for i in items if i["passed"])
     n_fb = sum(1 for i in items if i["source"] == "fallback")
     rate_pass, rate_fb = (n_pass / n if n else 0.0), (n_fb / n if n else 1.0)
     return [_row("llm_explain", "NUMBER_CHECK_PASS", n, n, n_pass, rate_pass, None, rate_pass >= GATES["explain_number_check"], rate_pass, "shown explanations that pass number_check (fallback counts), gate 100%"),
+            _row("llm_explain", "BANNED_PHRASE_HITS", n, sum(1 for i in items if i.get("banned")), 0, None, None, True, float(sum(1 for i in items if i.get("banned"))),
+                 "LLM replies that used approved / has been changed / final / guaranteed (each was replaced by the template; reported, not a gate)"),
+            _row("llm_explain", "CARD_CONSISTENCY_VIOLATIONS", n, inconsistent, inconsistent, None, None, inconsistent == 0, float(inconsistent),
+                 "cards whose reason codes contradict the card's own numbers (target 0)"),
             _row("llm_explain", "FALLBACK_RATE", n, n_fb, n_fb, None, None, rate_fb <= GATES["explain_fallback_max"], rate_fb, "explanations replaced by the deterministic one (gate <= 10%)")]
 
 

@@ -1,12 +1,26 @@
 """Feature B: "why this price". The LLM turns a card of numbers into 3-5 plain sentences; number_check verifies every number, and a
 failed check shows the deterministic explanation built from the reason codes instead (always available, logged as a fallback)."""
+import re
 import time
 
 from core import llm
 
+# deterministic wording check: a hit sends the reply back to the template. A cap is never also "within limits".
+BANNED = re.compile(r"\b(approved|has been changed|final|guaranteed)\b", re.I)
+_CAP_CLASH = (re.compile(r"\bcap(?:ped|s)?\b", re.I), re.compile(r"\bwithin (?:the )?limits?\b", re.I))
+
+
+def banned_hits(text: str) -> list[str]:
+    hits = [m.group(0).lower() for m in BANNED.finditer(text)]
+    if all(p.search(text) for p in _CAP_CLASH):
+        hits.append("capped+within limits")
+    return hits
+
 SYSTEM = ("You explain a ticket price recommendation to a box-office manager. Write 3 to 5 short plain sentences, the way a colleague would say it. "
           "Use only the facts and numbers in the card. Money in dollars. Never add, estimate or compute a number that is not in the card. "
-          "Do not mention reason codes, field names or the card itself. The price is only a proposal: say a person still has to approve it; never say it has been approved.")
+          "Do not mention reason codes, field names or the card itself. The price is only a proposal: say a person still has to approve it; never say it has been approved. "
+          "If guardrails.capped is true, say the engine wanted the uncapped change but the step limit holds the move to the recommended change; "
+          "never say 'capped' and 'within limits' together. If capped is false, do not mention a cap or the step limit.")
 MAX_OUT = 400     # the reply is about 60 tokens; gpt-oss spends the rest of the cap on reasoning
 
 
@@ -31,7 +45,7 @@ def deterministic_explanation(card: dict) -> str:
     if "WEEKDAY" in codes:
         s.append("It is a weekday event, which the pricing allows for.")
     g = card["guardrails"]
-    if "GUARDRAIL_CAPPED" in codes:
+    if g.get("capped"):
         s.append(f"The change is limited to {g['max_step_pct']:g}% per step; the uncapped move would have been {g['uncapped_change_pct']:+.1f}%.")
     if "JURISDICTION_CAP" in codes:
         s.append("The venue's jurisdiction markup limit also held the price back.")
@@ -55,6 +69,10 @@ def explain(card: dict, llm_cfg: dict, log, client=None, request_id: str | None 
         return {"text": deterministic_explanation(card), "source": "fallback", "reason": f"endpoint error {type(e).__name__}", "unknown_numbers": []}
     ms = (time.perf_counter() - t0) * 1000
     ok, bad = llm.number_check(r.text, card) if r.text else (False, [])
+    hits = banned_hits(r.text) if ok else []
+    if ok and hits:
+        log.add("explain", "small", tier.endpoint, 1, r.tokens_in, r.tokens_out, ms, "fallback:banned_phrase", request_id)
+        return {"text": deterministic_explanation(card), "source": "fallback", "reason": f"banned wording: {hits}", "unknown_numbers": [], "banned": hits}
     if ok:
         log.add("explain", "small", tier.endpoint, 1, r.tokens_in, r.tokens_out, ms, "ok", request_id)
         return {"text": r.text, "source": "llm", "reason": None, "unknown_numbers": []}

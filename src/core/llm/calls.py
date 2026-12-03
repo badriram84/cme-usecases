@@ -58,6 +58,14 @@ class CallLog:
         return len(self.rows)
 
 
+class Escalate(Exception):
+    """Raised by validate(): the reply is not accepted and the policy jumps to the next step that uses `tier` (logged as escalated:<reason>)."""
+
+    def __init__(self, tier: str, reason: str):
+        super().__init__(reason)
+        self.tier, self.reason = tier, reason
+
+
 @dataclass
 class PolicyResult:
     parsed: object = None
@@ -72,8 +80,11 @@ def run_policy(feature: str, steps: list, build_messages, validate, cfg: dict, l
     """Walk `steps` = [(tier, with_error_feedback), ...] until one reply parses as JSON and `validate(parsed)` returns no errors.
     build_messages(error_or_None) -> chat messages; validate(parsed) -> list of error strings (also raise ValueError for bad shape).
     Every attempt is logged (outcome ok / invalid / error:<type>). A failed attempt's errors go into the next prompt when its step asks."""
-    res, last = PolicyResult(), None
+    res, last, jump = PolicyResult(), None, None
     for n, (tier_name, feedback) in enumerate(steps, 1):
+        if jump and tier_name != jump:
+            continue
+        jump = None
         tier = get_tier(cfg, tier_name)
         msgs = build_messages(last if feedback else None)
         t0 = clock()
@@ -92,6 +103,11 @@ def run_policy(feature: str, steps: list, build_messages, validate, cfg: dict, l
         try:
             parsed = parse_json(r.text)
             errs = validate(parsed)
+        except Escalate as e:
+            jump, last = e.tier, None
+            res.error = f"escalated: {e.reason}"
+            log.add(feature, tier_name, tier.endpoint, n, r.tokens_in, r.tokens_out, ms, f"escalated:{e.reason}", request_id)
+            continue
         except ValueError as e:
             parsed, errs = None, [str(e)]
         if errs:

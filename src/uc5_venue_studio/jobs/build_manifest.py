@@ -22,6 +22,7 @@ from core import reader  # noqa: E402
 from core.sqlrun import load_statements  # noqa: E402
 from uc5_venue_studio.manifest.checks import check_event, load_check_config  # noqa: E402
 from uc5_venue_studio.manifest.inputs import TICKET_COLS, event_inputs, seat_maps  # noqa: E402
+from uc5_venue_studio.manifest.stale import rebuild_if_stale  # noqa: E402
 
 ROOT = SRC.parent
 WRITE_SQL = ROOT / "sql" / "uc5" / "gold" / "10_write_manifest_gold.sql"
@@ -114,10 +115,17 @@ def to_lakebase(states: dict, events: pd.DataFrame, seats: pd.DataFrame, deals: 
         cids = sorted({r["configuration_id"] for r in ev_rows})
         store.ensure_reference(gen["venue"], {c: gen["configurations"][c]["name"] for c in cids},
                                {c: seats[seats["configuration_id"] == c] for c in cids}, ev_rows)
+        rebuilt = []
         for eid in sorted(states):
+            rv = rebuild_if_stale(store, eid, states[eid], CREATED_BY)      # a changed seat map: new baseline, nothing deleted
+            if rv:
+                rebuilt.append(eid)
+                print(f"  {eid}: seat map changed since the latest version; new baseline version {rv.version_no} (id {rv.version_id})")
+                continue
             gone = store.delete_unchanged_drafts(eid, CREATED_BY)
             v = store.add_version(eid, states[eid], created_by=CREATED_BY, note="built from the source sheets")
             print(f"  {eid}: draft version {v.version_no} (id {v.version_id}); replaced {gone} earlier draft(s)")
+        print(f"stale versions rebuilt: {len(rebuilt)} of {len(states)} events {rebuilt}")
         listing = []
         for eid in sorted(states):
             listing += store.versions(eid)
