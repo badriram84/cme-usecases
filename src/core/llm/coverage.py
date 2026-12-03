@@ -12,8 +12,9 @@ def _met(entry: str, used) -> bool:
 
 def coverage_errors(used, required, must=(), min_extra=None) -> list[str]:
     """`used`: the set of field names the text uses (placeholders of a model text, or `rendered_fields` of a shown text)."""
-    errs = [f"coverage: missing required field {m}" for m in must if m not in used]
-    rest = [r for r in required if r not in must]
+    errs = [f"coverage: missing required field {m}" for m in must if not _met(m, used)]
+    alts = {a for m in must for a in m.split("|")}
+    rest = [r for r in required if not set(r.split("|")) & alts]          # a field that is only another name for a must field is not an extra
     miss = [r for r in rest if not _met(r, used)]
     if min_extra is None:
         errs += [f"coverage: missing required field {r}" for r in miss]

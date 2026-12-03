@@ -22,12 +22,12 @@ rules:
     next_action: "Next step: propose a makegood before {makegood_deadline}."
   L2:
     fields: [delivered_units, booked_plus_bonus, billed_units, excess_units, gap_amount]
-    guidance: "Say how many units were delivered against booked plus bonus, how many the invoice billed, the units that were delivered but not billed, and the money at stake."
+    guidance: "Say how many units were delivered against booked plus bonus, how many the invoice billed, the units that were delivered but not billed, and the money at stake. Do not compare in words; give the counts."
     fallback: "{advertiser} line {line_id} delivered {delivered_units} units against {booked_plus_bonus} booked, and the invoices billed {billed_units}. {excess_units} billable units are not billed, worth {gap_amount}."
     next_action: "Next step: check whether the extra units are a stated bonus; if not, bill them for {invoice_period}."
   L3:
     fields: [controlling_count_name, count_1p, count_3p, pct_gap, gap_amount]
-    guidance: "Say which count controls billing, what each system counted, how far apart they are in percent, and the money at stake."
+    guidance: "Say which count controls billing, what each system counted, how far apart they are in percent, and the money at stake. Do not compare the two counts in words; state both counts and the percent."
     fallback: "{advertiser} line {line_id} is billed on the {controlling_count_name}. For {invoice_period} the ad server counted {count_1p} and the verification vendor counted {count_3p}, a gap of {pct_gap} worth {gap_amount}."
     next_action: "Next step: ask the agency to confirm the controlling count for {invoice_period}."
   L4:
@@ -66,3 +66,4 @@ rules:
     fallback: "Invoice {invoice_id} billed {billed} and the cash applied is {paid}, a difference of {difference}. {payment_terms_note}"
     next_action: "Next step: apply the extra cash of {difference} to the next invoice, or refund it on request."
 multi_month_fallback: "{advertiser} line {line_id} shows this gap ({rule_label}) in several months: {months}. The money at stake in total is {gap_amount}."
+multi_month_guidance: "This case covers several months and has no per-month counts: say which months are affected with {months}, which two systems disagree, and the total money at stake with {gap_amount}. Use no other figure."

@@ -30,7 +30,8 @@ def required(card: dict, ef: dict | None = None) -> list[str]:
 
 
 def explain_must(card: dict) -> list[str]:
-    return ["gap_amount"]
+    """The money figure every explanation states. gap_amount, difference (payments) and fee_amount (L10) are the same figure under three names."""
+    return ["gap_amount|difference|fee_amount"]
 
 
 def alt_names(entries: list[str], card: dict) -> list[str]:
@@ -39,7 +40,9 @@ def alt_names(entries: list[str], card: dict) -> list[str]:
 
 
 def guidance(card: dict, ef: dict | None = None) -> str:
-    return (ef or load_fields())["rules"].get(card["rule_code"], {}).get("guidance", "")
+    """One line per rule; a multi-month case has no per-month facts on its card, so it gets the multi-month line instead."""
+    ef = ef or load_fields()
+    return ef["multi_month_guidance"] if card["n_findings"] > 1 else ef["rules"].get(card["rule_code"], {}).get("guidance", "")
 
 
 def fill_all(template: str, card: dict, extra: dict | None = None) -> str | None:
