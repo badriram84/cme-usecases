@@ -51,7 +51,7 @@ def band_params(path: Path = BANDS_YAML) -> dict:
         "paid_red_days": t["paid_vs_billed"].red_if_days_at_least,
         "rounding_tolerance_units": raw["rounding_tolerance_units"],
         "billable_basis_3p": raw.get("billable_basis_3p", "measured"),
-        "flight_whole_months": "true" if raw.get("flight_whole_months", True) else "false",
+        "flight_whole_months": "true" if raw.get("flight_whole_months", False) else "false",
         "daypart_windows_values": ", ".join(f"('{k}', {int(v[0])}, {int(v[1])})" for k, v in raw["daypart_windows"].items()),
         "rec_d1": tiers[0].below_days, "rec_f1": tiers[0].factor,
         "rec_d2": tiers[1].below_days, "rec_f2": tiers[1].factor,

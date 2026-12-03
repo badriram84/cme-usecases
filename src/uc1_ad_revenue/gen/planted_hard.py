@@ -2,6 +2,8 @@
 hard.planted_kinds switches them on). Truth comes from the generator parameters, with the same gap definitions as planted.py."""
 from __future__ import annotations
 
+from uc1_ad_revenue.gen.reservations import claim, free  # noqa: F401
+
 from core import gen as coregen
 from uc1_ad_revenue.gen.common import _fmt, _net, _plain, _reprice  # noqa: F401
 
@@ -17,7 +19,7 @@ def hard_plant(f):
 def double_gap_l1_l11(cfg, rng, lms, truth, n):
     """Two gaps on one line-month: a guaranteed digital line under-delivered (L1, no makegood) and invoiced at a wrong rate (L11).
     L1 = shortfall at the contract rate; L11 = contract amount of the billed units minus the amount billed."""
-    pool = [lm for lm in lms if _plain(lm) and not lm["used"] and lm["line"]["channel"] != "linear"
+    pool = [lm for lm in lms if _plain(lm) and lm["line"]["channel"] != "linear"
             and lm["line"]["billing_basis"] != "currency" and lm["line"]["guarantee_type"] == "guaranteed" and lm["d3"] and lm["d1"]]
     done = 0
     for i in rng.permutation(len(pool)):
@@ -36,7 +38,7 @@ def double_gap_l1_l11(cfg, rng, lms, truth, n):
                   f"Guaranteed line delivered {100 * (1 - f):.0f}% of booked in {_fmt(lm['ms'])}; no makegood (also wrong rate)")
         truth.add("L11", key, round(lm["billable_amount"] - lm["billed_amount"], 2),
                   f"Invoice applied rate {rate} instead of {l['gross_rate']} in {_fmt(lm['ms'])} (also under-delivered)")
-        lm["used"] = True
+        claim(lm, "planted_hard")
         done += 1
     return {"double_gap_l1_l11": done}
 

@@ -149,7 +149,8 @@ SELECT
   gap_code,
   CAST(expected_gap_amt AS DECIMAL(18,2)) AS expected_gap_amt,
   description,
-  COALESCE(source, 'planted') AS source
+  COALESCE(source, 'planted') AS source,
+  invoice_id
 FROM stg_truth;
 
 INSERT OVERWRITE ${catalog}.${schema}.truth_decoys_planted

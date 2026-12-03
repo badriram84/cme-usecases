@@ -1,0 +1,20 @@
+# UC1 case explainer and draft note (src/uc1_ad_revenue/explain). Everything a gate or a check depends on lives here, set before a run.
+# The model writes text with placeholders; Python fills every number. A human approves every external note.
+budgets:                      # per-call token budgets; max_tokens_out is passed to the endpoint
+  explain: {tier: small, tokens_in: 1200, tokens_out: 200}
+  draft: {tier: mid, tokens_in: 2500, tokens_out: 500}
+top_n_draft: 20               # a draft note is written for the top cases by priority only
+workers: 2                    # eval runs use the per-call path with 2 workers (core calls with backoff)
+banned_claims: ["we have credited", "has been approved", "final", "guaranteed", "your error", "you failed"]
+closing:
+  draft_marker: "DRAFT for internal review. Not sent."
+  clause_ref: "Reference: {clause_id}, {section_ref}."
+sets:
+  dev_file: config/uc1/explain_dev.yaml     # 20 cases written from generator truth before any run
+  gate_size: 20                             # the next 20 cases by priority (dev cases excluded), judged once
+gates:                                      # on the gate set, set before the first run, never changed after seeing a result
+  render_pass_min: 1.0                      # render check passes on this share of shown text (fallback counts)
+  clause_correct_min: 0.95
+  fallback_or_withheld_max: 0.10            # per feature (explainer fallbacks; draft notes withheld)
+  banned_shown_max: 0
+  comparison_shown_max: 0

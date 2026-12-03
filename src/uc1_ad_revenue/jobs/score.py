@@ -56,9 +56,9 @@ def run(spark, catalog: str, schema: str, mode: str, params: dict | None = None,
     fq = f"{catalog}.{schema}"
     q = lambda sql: spark.sql(sql).toPandas()
     findings = q(f"SELECT order_line_id, CAST(invoice_period AS STRING) AS invoice_period, gap_code, "
-                 f"CAST(gap_amt AS DOUBLE) AS gap_amt, confidence FROM {fq}.gold_gap_findings")
+                 f"CAST(gap_amt AS DOUBLE) AS gap_amt, confidence, invoice_id FROM {fq}.gold_gap_findings")
     truth = q(f"SELECT order_line_id, CAST(invoice_period AS STRING) AS invoice_period, gap_code, "
-              f"CAST(expected_gap_amt AS DOUBLE) AS expected_gap_amt, source FROM {fq}.truth_planted_gaps")
+              f"CAST(expected_gap_amt AS DOUBLE) AS expected_gap_amt, source, invoice_id FROM {fq}.truth_planted_gaps")
     decoys = q(f"SELECT decoy_id, order_line_id, CAST(invoice_period AS STRING) AS invoice_period, looks_like_code, COALESCE(holdout, false) AS holdout "
                f"FROM {fq}.truth_decoys_planted")
     ledger = q(f"SELECT order_line_id, CAST(invoice_period AS STRING) AS invoice_period, "

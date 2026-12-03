@@ -1,6 +1,8 @@
 """Order lines, flight months and the orders table."""
 from __future__ import annotations
 
+from uc1_ad_revenue.gen.reservations import attach
+
 import calendar
 from datetime import date, datetime, timedelta
 
@@ -165,7 +167,7 @@ def _build_line_months(cfg, rng, months, lines):
         for pos, (m, act) in enumerate(l["act"]):
             ms = months[m]
             booked = int(round(full[m] * act / _dim(ms)))
-            lm = {"line": l, "m": m, "ms": ms, "act": act, "booked": booked, "used": False,
+            lm = {"line": l, "m": m, "ms": ms, "act": act, "booked": booked,
                   "n_pre": 0, "k_off": 0, "fee": None, "ref": l["order_line_id"],
                   "rate_used": l["gross_rate"], "comm_used": l["comm"], "basis_used": l["billing_basis"],
                   "d1": None, "d3": None, "mg_units": 0}
@@ -194,6 +196,7 @@ def _build_line_months(cfg, rng, months, lines):
             lms.append(lm)
     for lm in lms:
         _reprice(lm)
+    attach(lms)                 # one reservation registry for every plant module
     return lms
 
 

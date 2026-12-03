@@ -4,6 +4,8 @@ days of units_day x rate_day x (1 - commission). Truth is computed after deliver
 the amendment are billed on the new term (legitimate), so the whole tail is marked used."""
 from __future__ import annotations
 
+from uc1_ad_revenue.gen.reservations import claim, free  # noqa: F401
+
 from datetime import timedelta
 
 from uc1_ad_revenue.gen.common import _fmt, _net, _plain, _reprice
@@ -57,7 +59,7 @@ def mid_month_rate_l11(cfg, rng, lms, truth, n):
             truth.add("L11", _key(lm), gap, f"Rate amended to {new} from day {k + 1} of {_fmt(lm['ms'])}; invoice kept {l['gross_rate']} all month")
         lm.setdefault("finish", []).append(finish)
         for x in tail:
-            x["used"] = True
+            claim(x, "planted_day")
         for x in tail[1:]:
             x["rate_used"] = new
             _reprice(x)
@@ -85,7 +87,7 @@ def mid_month_basis_l4(cfg, rng, lms, truth, n):
                       f"Basis amended to 3P from day {k + 1} of {_fmt(lm['ms'])}; invoice stayed on 1P all month")
         lm.setdefault("finish", []).append(finish)
         for x in tail:
-            x["used"] = True
+            claim(x, "planted_day")
         for x in tail[1:]:
             x.update(basis_used="3p", billed_units=x["d3"])
             _reprice(x)

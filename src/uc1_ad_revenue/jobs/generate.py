@@ -18,7 +18,7 @@ from uc1_ad_revenue.gen.writer import TEMPLATES, ingest_set, write_all  # noqa: 
 
 LOAD_SQL = SRC.parent / "sql" / "uc1" / "load" / "10_load_silver.sql"
 DQ_SQL = SRC.parent / "sql" / "uc1" / "load" / "05_dq_checks.sql"
-TRUTH_DDL = "`order_line_id` STRING, `invoice_period` STRING, `gap_code` STRING, `expected_gap_amt` DOUBLE, `description` STRING, `source` STRING"
+TRUTH_DDL = "`order_line_id` STRING, `invoice_period` STRING, `gap_code` STRING, `expected_gap_amt` DOUBLE, `description` STRING, `source` STRING, `invoice_id` STRING"
 DECOY_DDL = "`decoy_id` STRING, `order_line_id` STRING, `invoice_period` STRING, `looks_like_code` STRING, `why_legit` STRING, `holdout` BOOLEAN"
 
 
