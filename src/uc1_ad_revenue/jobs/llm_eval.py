@@ -98,14 +98,15 @@ def run(spark, catalog, schema, endpoints=None, client=None, which: str = "both"
     dev_def = sets.load_dev(cfg)
     resolved = sets.resolve_dev(dev_def, cards, base)
     dev = [c for c in resolved.values() if c]
-    gate = sets.select_gate(cards, dev, cfg["sets"]["gate_size"])
-    print(f"cases {len(cards)}; dev {len(dev)}/{len(dev_def)} resolved; gate {len(gate)}")
+    v1 = sets.select_gate(cards, dev, cfg["sets"]["gate_size"])
+    gate = sets.select_gate_v2(cards, dev, v1, cfg["sets"]["gate_v2_size"])
+    print(f"cases {len(cards)}; dev {len(dev)}/{len(dev_def)} resolved; gate v1 (excluded) {len(v1)}; gate v2 {len(gate)} codes {sorted({c['rule_code'] for c in gate})}")
     print("PROBE", ai_query_probe(spark, llm_cfg["tiers"]["small"]["endpoint"]))
     log = llm.CallLog(llm_cfg)
     exp = expected_clauses(dev + gate, base, truth, clauses)
     res, rows, metrics = {}, [], {}
-    for name, cs in (("dev", sorted(dev, key=lambda c: -c["priority"])), ("gate", gate)):
-        if which not in ("both", name):      # dev rounds run the dev set only: the gate set is judged once, in the final run
+    for name, cs in (("dev", sorted(dev, key=lambda c: -c["priority"])), ("gate_v2", gate)):
+        if which not in ("both", name.split("_")[0]):      # dev rounds run the dev set only: the gate set is judged once, in the final run
             continue
         k0 = len(log.rows)
         res[name] = runner.run_cases(cs, llm_cfg, cfg, clauses, log, client=client)
@@ -128,14 +129,19 @@ def run(spark, catalog, schema, endpoints=None, client=None, which: str = "both"
     tot = {"calls": len(log.rows), "tokens_in": sum(r["tokens_in"] for r in log.rows), "tokens_out": sum(r["tokens_out"] for r in log.rows),
            "est_dbu": round(sum(r["est_dbu"] or 0 for r in log.rows), 6), "est_cost": round(sum(r["est_cost"] or 0 for r in log.rows), 4)}
     print("USAGE_TOTAL", json.dumps(tot), "LATENCY", json.dumps(lat), "PATH per-call, workers", cfg["workers"])
-    g = res.get("gate") or res["dev"]
+    g = res.get("gate_v2") or res["dev"]
     pick = lambda code, kind, n: [r for r in g if r["card"]["rule_code"] == code and r.get(kind)][:n]  # noqa: E731
     seen_codes = []
-    for r in g:                           # 3 explanations from different rule codes, then 2 draft notes
-        if r["card"]["rule_code"] not in seen_codes and len(seen_codes) < 3:
+    for r in g:                           # one explanation per rule code, then 3 draft notes from different rule codes
+        if r["card"]["rule_code"] not in seen_codes:
             seen_codes.append(r["card"]["rule_code"])
             show(r, "explain")
-    for r in [x for x in g if x.get("draft")][:2]:
+    drafts, dcodes = [], set()
+    for r in [x for x in g if x.get("draft")]:
+        if r["card"]["rule_code"] not in dcodes and len(drafts) < 3:
+            dcodes.add(r["card"]["rule_code"])
+            drafts.append(r)
+    for r in drafts:
         show(r, "draft")
     print("MLFLOW", log_mlflow(lambda: spark.sql("SELECT current_user()").collect()[0][0], {**metrics, **{f"{x['feature']}_{k}": float(x[k]) for x in u for k in ("tokens_in", "tokens_out", "est_dbu")},
                                                                                     "latency_median_ms": float(lat["median_ms"]), "latency_p95_ms": float(lat["p95_ms"])},

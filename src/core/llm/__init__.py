@@ -9,3 +9,4 @@ from core.llm.tiers import Tier, est_cost, est_dbu, get_tier, load_llm_config  #
 from core.llm.provenance import Untraced, check_provenance, normalize  # noqa: F401,E402
 from core.llm.render import banned_hits, check_template, fill, parse_text_reply, placeholders  # noqa: F401,E402
 from core.llm.checks import COMPARATIVES, banned_errors, check_all, comparison_errors, render_errors  # noqa: F401,E402
+from core.llm.coverage import coverage_errors, rendered_fields, used_fields  # noqa: F401,E402

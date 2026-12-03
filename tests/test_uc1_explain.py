@@ -7,21 +7,32 @@ import pandas as pd
 import pytest
 
 from core import llm
-from uc1_ad_revenue.explain import cards as C, clauses as CL, draft as D, explainer as E, judge as J, runner, sets, text as T
+from uc1_ad_revenue.explain import fields as F, cards as C, clauses as CL, draft as D, explainer as E, judge as J, runner, sets, text as T
 from uc1_ad_revenue.explain.config import load_clauses, load_explain_config
 
 CFG, LIB = load_explain_config(), load_clauses()
 LLM = llm.load_llm_config()
 
 
+EVIDENCE = {"L1": {"booked_units": 1000000, "delivered_units": 930000, "delivery_pct": 93.0, "net_unit": 0.01},
+            "L2": {"booked_units": 1000, "delivered_units": 1200, "billable_units": 1200, "billed_units": 1000, "gap_pct": 16.7},
+            "L3": {"controlling_count": "3p", "controlling_units": 900, "other_units": 1000, "first_party_units": 1000, "third_party_units": 900, "gap_pct": 10.0},
+            "L4": {"order_basis": "1p", "invoice_basis": "3p", "first_party_units": 1000, "third_party_units": 900, "billed_units": 900, "gap_pct": 10.0},
+            "L6": {"off_daypart_spots": 12, "served_spots": 40, "share_pct": 30.0},
+            "L10": {"notice_required_days": 14, "notice_given_days": 3, "fee_owed": 700.0, "fee_billed": 0.0},
+            "L11": {"gross_rate": 12.5, "rate_used": 11.75, "commission_pct": 15.0, "commission_pct_used": 18.0, "gap_pct": 6.0},
+            "L12": {"invoice_id": "INV-1", "invoice_line_id": "IL-9", "reference": "", "reason": "no_reference", "candidates": 1, "amount_matches": 1},
+            "underpaid": {"invoice_id": "INV-1", "billed": 500.0, "paid": 450.0}, "overpaid": {"invoice_id": "INV-1", "billed": 500.0, "paid": 550.0}}
+
+
 def base_row(code="L1", **kw):
     cl = next(c for c in LIB if c["applies_code"] == code)
-    ev = {"L1": {"booked_units": 1000000, "delivered_units": 930000, "delivery_pct": 93.0, "net_unit": 0.01},
-          "underpaid": {"invoice_id": "INV-1", "billed": 500.0, "paid": 450.0}}.get(code, {"booked_units": 100, "delivered_units": 90})
+    ev = EVIDENCE[code]
     r = dict(finding_id="F1", order_line_id="ORD-1001-01", invoice_period="2027-02-01", gap_code=code, band="red", gap_amt=700.0, recoverable_amt=490.0,
-             priority_score=300.0, age_days=33, evidence=json.dumps(ev), invoice_id="INV-1" if code == "underpaid" else None, billed=9000.0, billable=9700.0,
+             priority_score=300.0, age_days=33, evidence=json.dumps(ev), invoice_id="INV-1" if code in ("underpaid", "overpaid") else None, billed=9000.0, billable=9700.0,
              paid=9000.0, advertiser_name="Zorblax North", channel="ctv", billing_basis="1p", clause_id=cl["clause_id"], section_ref=cl["section_ref"],
-             clause_title=cl["title"], clause_summary=cl["summary"], offers_makegood=cl["offers_makegood"], case_key="ORD-1001-01")
+             clause_title=cl["title"], clause_summary=cl["summary"], offers_makegood=cl["offers_makegood"], case_key="ORD-1001-01",
+             flight_end="2027-03-15", booked_daypart="prime")
     r.update(kw)
     return pd.DataFrame([r])
 
@@ -42,7 +53,8 @@ class Fake:
         return NS(choices=[NS(message=NS(content=json.dumps({"text": t})))], usage=NS(prompt_tokens=700, completion_tokens=90))
 
 
-GOOD = "The order and the delivery reports disagree for {line_id} in {invoice_period}. Delivery was short by {short_units} units, so {gap_amount} is at stake. See {clause_id}."
+GOOD = ("{line_id} was booked for {booked_units} units and delivered {delivered_units} in {invoice_period}, which is {pct_delivered}; {makegood_status}. "
+        "The money at stake is {gap_amount}. See {clause_id}.")
 
 
 def test_card_fields_and_model_view_has_no_numbers():
@@ -52,7 +64,7 @@ def test_card_fields_and_model_view_has_no_numbers():
     assert v["invoice_period"] == "February 2027" and v["days_since_period_end"] == "33" and v["evidence_1"] == "IL-9"
     assert c["direction"] == {"delivery": "short", "billing": "none"} and len(c["systems_disagree"]) == 2
     assert c["clause"]["clause_id"] == "C-DEL-01" and c["clause"]["makegood_first"] is True
-    assert not re.search(r"\d", re.sub(r"evidence(_amount)?_\d", "", json.dumps(C.model_view(c))))      # the model sees words and placeholder names only
+    assert not re.search(r"\d", re.sub(r"evidence(_amount)?_\d|count_\dp", "", json.dumps(C.model_view(c))))      # the model sees words and placeholder names only
 
 
 def test_checks_render_clause_banned_comparison():
@@ -92,8 +104,8 @@ def test_explainer_llm_path_and_fallbacks():
 
 def test_draft_adds_closing_lines_by_code_and_withholds_on_failure():
     c, log = card(), llm.CallLog(LLM)
-    good = ("Our records for {line_id} in {invoice_period} show a difference of {short_units} units. We would like to offer a makegood so the line can reach its booked units. "
-            "Could you confirm or share your report? The amount involved is {gap_amount}.")
+    good = ("Our records for {line_id} in {invoice_period} show {booked_units} units booked and {delivered_units} delivered, which is {pct_delivered}; {makegood_status}. "
+            "We would like to offer a makegood so the line can reach its booked units. Could you confirm or share your report? The amount involved is {gap_amount}.")
     out = D.draft(c, LLM, CFG, LIB, log, client=Fake(good))
     assert out["status"] == "draft" and out["text"].endswith("DRAFT for internal review. Not sent.") and "Reference: C-DEL-01, Section 4.1." in out["text"]
     assert log.rows[-1]["tier"] == "mid"
@@ -129,10 +141,54 @@ def test_dev_set_is_complete_and_written_from_truth():
 
 
 def test_budgets_and_tiers_in_config():
-    assert CFG["budgets"]["explain"] == {"tier": "small", "tokens_in": 1200, "tokens_out": 200}
+    assert CFG["budgets"]["explain"] == {"tier": "small", "tokens_in": 1500, "tokens_out": 250}
     assert CFG["budgets"]["draft"] == {"tier": "mid", "tokens_in": 2500, "tokens_out": 500}
     assert LLM["tiers"]["small"]["endpoint"] == "databricks-gpt-oss-20b" and LLM["tiers"]["mid"]["endpoint"] == "databricks-gpt-oss-120b"
     # the prompts fit their input budgets (4 characters per token, card included)
     for mod, key in ((E, "explain"), (D, "draft")):
         n = sum(len(m["content"]) for m in mod.messages(card())) / 4
         assert n < CFG["budgets"][key]["tokens_in"] * 0.8, (key, n)
+
+
+def test_every_rule_card_carries_its_required_fields_and_fallback_is_useful():
+    ef = F.load_fields()
+    assert set(ef["rules"]) == set(C.LABELS)
+    for code in C.LABELS:
+        c = C.build_card(base_row(code))
+        want = [f for f in ef["rules"][code]["fields"] if "|" not in f]
+        assert all(f in c["values"] for f in want), (code, [f for f in want if f not in c["values"]])
+        t = T.fallback_explanation(c)
+        assert not any(E.check_shown(t, c, CFG, LIB).values()), (code, t)
+        assert not E.coverage(llm.rendered_fields(t, c["values"]), c, "draft"), (code, t)     # the fallback uses every required field
+        assert t.endswith(F.next_action(c)) and "{" not in F.next_action(c) and "{" not in t
+    c = C.build_card(base_row("L1"))
+    assert c["values"]["makegood_deadline"] == "April 14, 2027" and F.next_action(c) == "Next step: propose a makegood before April 14, 2027."
+    assert C.build_card(base_row("L11"))["values"]["rate_invoiced"] == "$11.75" and C.build_card(base_row("L11"))["values"]["commission_contract"] == "15.0%"
+    assert C.build_card(base_row("L6"))["values"]["booked_window"] == "prime (20:00 to 23:00)"
+
+
+def test_coverage_explainer_needs_gap_plus_two_and_draft_needs_all():
+    c = card()
+    some = "{line_id}: {booked_units} units booked, so {gap_amount} is at stake."          # gap + 1 more
+    assert E.check_text(some, c, CFG, LIB)["coverage"]
+    two = "{line_id}: {booked_units} booked and {delivered_units} delivered, so {gap_amount} is at stake."
+    assert not E.check_text(two, c, CFG, LIB)["coverage"]
+    assert E.check_text("{booked_units} booked and {delivered_units} delivered and {pct_delivered}.", c, CFG, LIB)["coverage"]      # no gap_amount
+    assert E.check_text(two, c, CFG, LIB, "draft")["coverage"] and not E.check_text(GOOD, c, CFG, LIB, "draft")["coverage"]
+    log = llm.CallLog(LLM)
+    out = E.explain(c, LLM, CFG, LIB, log, client=Fake(some))
+    assert out["source"] == "fallback" and "coverage" in out["reason"]
+    assert llm.coverage_errors({"a"}, ["a", "b|c"]) and not llm.coverage_errors({"a", "c"}, ["a", "b|c"])
+
+
+def test_gate_set_v2_covers_every_code_and_excludes_dev_and_v1():
+    base = pd.concat([base_row(code, case_key=f"{code}-{i}", order_line_id=f"{code}-{i}", priority_score=100.0 - i - 0.1 * k)
+                      for k, code in enumerate(C.LABELS) for i in range(4)])
+    cs = C.build_cards(base)
+    dev = cs[:5]
+    v1 = sets.select_gate(cs, dev, 5)
+    v2 = sets.select_gate_v2(cs, dev, v1, 12)
+    keys = lambda xs: {(x["case_key"], x["rule_code"]) for x in xs}  # noqa: E731
+    assert len(v2) == 12 and not keys(v2) & (keys(dev) | keys(v1))
+    assert {x["rule_code"] for x in v2} == set(C.LABELS)
+    assert [x["priority"] for x in v2] == sorted((x["priority"] for x in v2), reverse=True)

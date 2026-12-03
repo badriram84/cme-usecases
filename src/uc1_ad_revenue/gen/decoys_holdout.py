@@ -78,19 +78,33 @@ D1C, D3C = ["impressions", "clicks"], ["measured_impressions", "ivt_impressions"
 
 
 # --------------------------------------------------------------------------- kinds
+def _later_months(lm, lms, taken):
+    """The same line's later line-months, or None when any of them cannot be billed consistently with an amendment (not free, special, no single invoice)."""
+    oid = lm["line"]["order_line_id"]
+    later = sorted((x for x in lms if x["line"]["order_line_id"] == oid and x["ms"] > lm["ms"]), key=lambda x: x["ms"])
+    return later if all(x["line"]["special"] is None and (oid, x["ms"].isoformat()) not in taken and x["comm_used"] == lm["comm_used"]
+                        and x["billed_units"] > 0 for x in later) else None
+
+
 def k_comm_amend(rng, cfg, lms, t, taken, n):
-    """Agency commission raised by a signed amendment; the invoice applies the new, higher commission."""
+    """Agency commission raised by a signed amendment effective on the first day of the decoy month. The amendment reaches every later month of the
+    line, so the decoy month and each later month are billed at the new commission (no month is left on the old one). Earlier months are untouched."""
     out = []
     for lm in _candidates(rng, lms, taken, lambda x: x["line"]["comm"] is not None and x["billed_units"] > 0):
         if len(out) >= n or _inv_mask(t, lm) is None:
             continue
+        later = _later_months(lm, lms, taken)
+        if later is None or any(_inv_mask(t, x) is None for x in later):
+            continue
         new = lm["comm_used"] + float(rng.choice([3, 5]))
-        eff = lm["ms"] - timedelta(days=int(rng.integers(3, 21)))
-        _rebill(t, lm, lm["billed_units"], comm=new)
-        row = {"order_line_id": lm["line"]["order_line_id"], "effective_date": eff, "field": "commission",
+        for x in [lm] + later:
+            _rebill(t, x, x["billed_units"], comm=new)
+        for x in later:
+            claim(x, "holdout")
+        row = {"order_line_id": lm["line"]["order_line_id"], "effective_date": lm["ms"], "field": "commission",
                "old_value": f"{lm['comm_used']:g}", "new_value": f"{new:g}"}
         t["io_amendment"] = pd.concat([t["io_amendment"], pd.DataFrame([row])], ignore_index=True)
-        out.append((lm, "A signed io_amendment raised the agency commission before the period, so the invoice correctly nets more commission."))
+        out.append((lm, "A signed io_amendment raised the agency commission from the first day of this month; this and every later month on the line are billed at the new commission."))
     return out
 
 

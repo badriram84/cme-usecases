@@ -64,3 +64,21 @@ def test_deterministic(base):
     b, tb = _run(cfg, ds)
     assert a == b
     assert ta["payments"].equals(tb["payments"]) and ta["invoices"].equals(tb["invoices"])
+
+
+def test_comm_amend_bills_every_affected_month(base):
+    """U1-4a.4 Part 0: from the amendment's effective date every month of the line is billed at the new commission; earlier months keep the old one."""
+    cfg, ds = base
+    out, t = _run({**cfg, "scale": 1.0}, ds)
+    amend = t["io_amendment"]
+    amend = amend[amend["field"] == "commission"]
+    decoys = [r for r in out if "comm_amend" in r["decoy_id"]]
+    assert decoys
+    inv = t["invoices"]
+    for r in decoys:
+        a = amend[(amend["order_line_id"] == r["order_line_id"]) & (amend["effective_date"].astype(str) == r["invoice_period"])]
+        assert len(a) == 1
+        new = float(a.iloc[0]["new_value"])
+        rows = inv[inv["order_line_id"] == r["order_line_id"]]
+        late = rows[rows["period_start"].astype(str) >= r["invoice_period"]]
+        assert len(late) and (late["commission_pct_used"].astype(float) == new).all()

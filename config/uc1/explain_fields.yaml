@@ -1,0 +1,69 @@
+# UC1 explanations: what an analyst needs per rule (U1-4a.4). Everything here is set before a run.
+# fields: card placeholders an explanation must use. "a|b" means either one. The card builder computes every field in SQL/Python (explain/facts.py);
+#   the model never computes. A field the card does not carry for a case (for example a multi-month case) is dropped from that case's requirement.
+# guidance: one line to the model about what the analyst needs for this rule. fallback: the deterministic text used when a check fails (built from
+#   the same fields; no comparison word without a figure). next_action: the closing line rendered by code (never the model).
+# Wording rule for every text below: no digit, and none of over/under/more/less/short/above/below/ahead/behind/higher/lower unless a figure is in the sentence.
+params:
+  makegood_window_days: 30        # a makegood for a delivery shortfall may run until the flight end plus these days
+  explain_extra_min: 2            # explainer: gap_amount plus at least this many more of the rule's fields (draft: all of them)
+labels:
+  basis: {"1p": "first-party ad server count", "3p": "third-party verification count", currency: "fixed currency amount", flat: "fixed currency amount"}
+  mapping_reason: {no_reference: "the invoice line carries no order reference", reference_not_in_orders: "the reference on the invoice line is not a known order line"}
+  makegood_status: "no makegood is scheduled for this month"
+  payment_terms_note:
+    underpaid: "Terms: invoices are paid in full by the due date unless a discount, bank fee or credit memo explains the difference."
+    overpaid: "Terms: extra cash beyond the invoice total is not revenue and is applied to the next invoice or refunded on request."
+rules:
+  L1:
+    fields: [booked_units, delivered_units, pct_delivered, makegood_status, gap_amount]
+    guidance: "Say how many units were booked and delivered and the share delivered, that no makegood is scheduled, and the money at stake."
+    fallback: "{advertiser} line {line_id} was booked for {booked_units} units and delivered {delivered_units} in {invoice_period}, which is {pct_delivered} of the booking; {makegood_status}. The money at stake is {gap_amount}."
+    next_action: "Next step: propose a makegood before {makegood_deadline}."
+  L2:
+    fields: [delivered_units, booked_plus_bonus, billed_units, excess_units, gap_amount]
+    guidance: "Say how many units were delivered against booked plus bonus, how many the invoice billed, the units that were delivered but not billed, and the money at stake. Do not compare in words; give the counts."
+    fallback: "{advertiser} line {line_id} delivered {delivered_units} units against {booked_plus_bonus} booked, and the invoices billed {billed_units}. {excess_units} billable units are not billed, worth {gap_amount}."
+    next_action: "Next step: check whether the extra units are a stated bonus; if not, bill them for {invoice_period}."
+  L3:
+    fields: [controlling_count_name, count_1p, count_3p, pct_gap, gap_amount]
+    guidance: "Say which count controls billing, what each system counted, how far apart they are in percent, and the money at stake. Do not compare the two counts in words; state both counts and the percent."
+    fallback: "{advertiser} line {line_id} is billed on the {controlling_count_name}. For {invoice_period} the ad server counted {count_1p} and the verification vendor counted {count_3p}, a gap of {pct_gap} worth {gap_amount}."
+    next_action: "Next step: ask the agency to confirm the controlling count for {invoice_period}."
+  L4:
+    fields: [basis_in_contract, basis_invoiced, gap_amount]
+    guidance: "Say which count the order names for billing, which count the invoice used, and the money at stake."
+    fallback: "The order for {line_id} names the {basis_in_contract} for billing, but the invoice for {invoice_period} used the {basis_invoiced}. The amount at stake is {gap_amount}."
+    next_action: "Next step: confirm the billing basis in the order and rebill on the {basis_in_contract} if no amendment applies."
+  L6:
+    fields: [spots_outside_window, booked_window, gap_amount]
+    guidance: "Say how many spots aired outside the booked daypart window, which window was booked, and the money at stake."
+    fallback: "{advertiser} line {line_id} aired {spots_outside_window} spots outside the booked {booked_window} window in {invoice_period}. The amount at stake is {gap_amount}."
+    next_action: "Next step: check the as-run log for {line_id} and ask the station for a re-run or credit decision."
+  L10:
+    fields: [notice_days_required, notice_days_given, fee_amount]
+    guidance: "Say how many days of notice the order requires, how many were given, that no cancellation fee was invoiced, and the fee amount."
+    fallback: "{advertiser} line {line_id} was cancelled with {notice_days_given} days of notice and the order requires {notice_days_required}. No cancellation fee was invoiced; the fee is {fee_amount}."
+    next_action: "Next step: confirm no written fee waiver exists, then invoice the cancellation fee of {fee_amount}."
+  L11:
+    fields: [rate_contract, rate_invoiced, commission_contract, commission_invoiced, gap_amount]
+    guidance: "Say the contract rate and commission, the rate and commission invoiced, and the money at stake."
+    fallback: "{advertiser} line {line_id} was invoiced in {invoice_period} at a rate of {rate_invoiced} with {commission_invoiced} commission, while the order has {rate_contract} with {commission_contract} commission. The amount at stake is {gap_amount}."
+    next_action: "Next step: check the amendment history for {line_id} and rebill at the contract rate and commission if no amendment applies."
+  L12:
+    fields: [invoice_ref_given, "likely_order_ref|mapping_reason", gap_amount]
+    guidance: "Say which order reference the invoice line carries, why it could not be matched, which order line it most likely belongs to if known, and the amount affected."
+    fallback: "Invoice {invoice_id} has a line with the order reference {invoice_ref_given}; {mapping_reason}. The invoiced amount without a confirmed order line is {gap_amount}."
+    next_action: "Next step: ask the agency which order line invoice {invoice_id} belongs to and correct the reference."
+  underpaid:
+    fields: [billed, paid, difference, payment_terms_note]
+    guidance: "Say how much the invoice billed, how much cash was applied, the difference, and the payment terms that apply."
+    fallback: "Invoice {invoice_id} billed {billed} and the cash applied is {paid}, a difference of {difference}. {payment_terms_note}"
+    next_action: "Next step: ask the payer for remittance detail on invoice {invoice_id} and check for a credit memo or bank fee."
+  overpaid:
+    fields: [billed, paid, difference, payment_terms_note]
+    guidance: "Say how much the invoice billed, how much cash was applied, the difference, and how the extra cash is handled under the terms."
+    fallback: "Invoice {invoice_id} billed {billed} and the cash applied is {paid}, a difference of {difference}. {payment_terms_note}"
+    next_action: "Next step: apply the extra cash of {difference} to the next invoice, or refund it on request."
+multi_month_fallback: "{advertiser} line {line_id} shows this gap ({rule_label}) in several months: {months}. The money at stake in total is {gap_amount}."
+multi_month_guidance: "This case covers several months and has no per-month counts: say which months are affected with {months}, which two systems disagree, and the total money at stake with {gap_amount}. Use no other figure."
