@@ -218,3 +218,68 @@ resources:
               - ${var.catalog}
               - --schema
               - ${var.schema}
+
+    uc5_llm_eval:
+      name: uc5_llm_eval
+      max_concurrent_runs: 1
+      parameters:
+        - name: days_out
+          default: "${var.days_out}"
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+              - "databricks-sdk>=0.171.0"
+              - openai
+              - httpx
+              - mlflow
+      tasks:
+        - task_key: llm_eval
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/uc5_venue_studio/jobs/llm_eval.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${var.schema}
+              - --days-out
+              - "{{job.parameters.days_out}}"
+              - --llm-small
+              - ${var.llm_small}
+              - --llm-mid
+              - ${var.llm_mid}
+
+    uc5_llm_demo:
+      name: uc5_llm_demo
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+              - "databricks-sdk>=0.171.0"
+              - openai
+              - httpx
+              - "psycopg[binary]"
+      tasks:
+        - task_key: llm_demo
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/uc5_venue_studio/jobs/llm_demo.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${var.schema}
+              - --user
+              - ${var.lakebase_user}
+              - --days-out
+              - "${var.days_out}"
+              - --llm-small
+              - ${var.llm_small}
+              - --llm-mid
+              - ${var.llm_mid}

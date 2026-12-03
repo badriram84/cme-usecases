@@ -95,12 +95,21 @@ def test_policy_gives_up_after_all_steps_and_logs_endpoint_errors():
     assert [r["attempt"] for r in log.rows] == [1, 2, 3]
 
 
-def test_call_log_flush_writes_the_llm_calls_columns(monkeypatch):
-    got = {}
+def test_call_log_flush_stages_the_rows_and_runs_the_insert_file(monkeypatch, tmp_path):
     import core.reader as reader
-    monkeypatch.setattr(reader, "write_delta", lambda spark, df, table, mode, schema: got.update(cols=list(df.columns), table=table, n=len(df), schema=schema) or len(df))
+    got = {"sql": []}
+
+    class _DF:
+        def createOrReplaceTempView(self, name):
+            got["view"] = name
+
+    monkeypatch.setattr(reader, "to_spark_df", lambda spark, df, ddl: got.update(cols=list(df.columns), ddl=ddl) or _DF())
+    f = tmp_path / "w.sql"
+    f.write_text("INSERT INTO ${catalog}.${schema}.llm_calls SELECT * FROM stg_llm_calls;", encoding="utf-8")
+    spark = SimpleNamespace(sql=lambda q: got["sql"].append(q))
     log = llm.CallLog(llm.load_llm_config())
     log.add("explain", "small", "m", 1, 10, 5, 12, "ok")
-    assert log.flush(None, "c.s.llm_calls") == 1
+    assert log.flush(spark, f, {"catalog": "c", "schema": "s"}) == 1
+    assert got["view"] == "stg_llm_calls" and got["sql"] == ["INSERT INTO c.s.llm_calls SELECT * FROM stg_llm_calls"]
     assert got["cols"] == ["ts", "feature", "tier", "model", "attempt", "tokens_in", "tokens_out", "latency_ms", "outcome", "est_cost", "request_id"]
     assert calls.LLM_CALLS_DDL.startswith("ts TIMESTAMP, feature STRING")

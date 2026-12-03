@@ -12,6 +12,7 @@ sync:
     - ../src/uc5_venue_studio
     - ../config
     - ../sql/uc5
+    - ../tests/golden
     - .
 
 variables:

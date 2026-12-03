@@ -41,12 +41,17 @@ class CallLog:
                           "attempt": int(attempt), "tokens_in": int(tokens_in), "tokens_out": int(tokens_out), "latency_ms": int(latency_ms),
                           "outcome": outcome, "est_cost": est_cost(self.cfg, model, tokens_in, tokens_out), "request_id": request_id})
 
-    def flush(self, spark, table: str) -> int:
+    def flush(self, spark, insert_sql: str, values: dict) -> int:
+        """Stage the rows as the temp view stg_llm_calls and run the use case's INSERT file (it casts est_cost to DECIMAL(18,6))."""
         import pandas as pd
-        from core.reader import write_delta
+        from core.reader import to_spark_df
+        from core.sqlrun import load_statements
         if not self.rows:
             return 0
-        return write_delta(spark, pd.DataFrame(self.rows, columns=LLM_CALLS_COLS), table, mode="append", schema=LLM_CALLS_DDL)
+        to_spark_df(spark, pd.DataFrame(self.rows, columns=LLM_CALLS_COLS), LLM_CALLS_DDL).createOrReplaceTempView("stg_llm_calls")
+        for stmt in load_statements(insert_sql, values):
+            spark.sql(stmt)
+        return len(self.rows)
 
 
 @dataclass
