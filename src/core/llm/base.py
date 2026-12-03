@@ -2,6 +2,7 @@
 import json
 import math
 import re
+import threading
 from datetime import datetime, timezone
 from typing import NamedTuple
 
@@ -62,6 +63,30 @@ def _content_text(content) -> str:
     return "".join(parts)
 
 
+_local = threading.local()
+_client_opts: dict = {}
+
+
+def configure_client(timeout_s=None, max_retries=None) -> None:
+    """Per-attempt timeout and SDK retries for clients built by worker_client (config/llm.yaml `client:`). A call that hangs is cut at
+    timeout_s and retried instead of holding a worker for the SDK default (60 s and more per attempt)."""
+    _client_opts.clear()
+    if timeout_s is not None:
+        _client_opts["timeout"] = float(timeout_s)
+    if max_retries is not None:
+        _client_opts["max_retries"] = int(max_retries)
+
+
+def worker_client():
+    """One serving client per thread: built once, reused by every call that thread makes, never shared between threads
+    (a shared client can serialize calls, and building one per call repeats the sign-in)."""
+    if getattr(_local, "client", None) is None:
+        from databricks.sdk import WorkspaceClient
+        c = WorkspaceClient().serving_endpoints.get_open_ai_client()
+        _local.client = c.with_options(**_client_opts) if _client_opts and hasattr(c, "with_options") else c
+    return _local.client
+
+
 def default_reasoning_effort(endpoint: str, max_tokens: int) -> str | None:
     """gpt-oss reasons before answering; on small budgets that eats every token."""
     return "low" if "gpt-oss" in endpoint and max_tokens <= 500 else None
@@ -78,12 +103,13 @@ def call_endpoint(endpoint: str, messages: list[dict], max_tokens: int = 300,
     if effort:
         extra_body = {"reasoning_effort": effort, **(extra_body or {})}
     if client is None:
-        from databricks.sdk import WorkspaceClient
-        client = WorkspaceClient().serving_endpoints.get_open_ai_client()
+        client = worker_client()
     from core.llm.backoff import with_backoff
-    resp = with_backoff(lambda: client.chat.completions.create(
-        model=endpoint, messages=messages, max_tokens=max_tokens, temperature=temperature,
-        **({"extra_body": extra_body} if extra_body else {})))
+    from core.llm import flight
+    with flight.track():
+        resp = with_backoff(lambda: client.chat.completions.create(
+            model=endpoint, messages=messages, max_tokens=max_tokens, temperature=temperature,
+            **({"extra_body": extra_body} if extra_body else {})))
     usage = resp.usage
     return LLMResult(
         text=_content_text(resp.choices[0].message.content).strip(),

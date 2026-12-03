@@ -22,6 +22,7 @@ from core import reader  # noqa: E402
 from core.sqlrun import load_statements  # noqa: E402
 from uc5_venue_studio.manifest.checks import check_event, load_check_config  # noqa: E402
 from uc5_venue_studio.manifest.inputs import TICKET_COLS, event_inputs, seat_maps  # noqa: E402
+from uc5_venue_studio.manifest.integrity import seat_reference_violations  # noqa: E402
 from uc5_venue_studio.manifest.stale import rebuild_if_stale  # noqa: E402
 
 ROOT = SRC.parent
@@ -113,10 +114,15 @@ def to_lakebase(states: dict, events: pd.DataFrame, seats: pd.DataFrame, deals: 
         store = PgStore(conn, lb["schema"], deal_capacity={e: int(d["deal_capacity"]) for e, d in deals.items()})
         ev_rows = [r for r in events.to_dict("records") if r["event_id"] in states]
         cids = sorted({r["configuration_id"] for r in ev_rows})
-        store.ensure_reference(gen["venue"], {c: gen["configurations"][c]["name"] for c in cids},
+        moved = store.ensure_reference(gen["venue"], {c: gen["configurations"][c]["name"] for c in cids},
                                {c: seats[seats["configuration_id"] == c] for c in cids}, ev_rows)
         rebuilt = []
         for eid in sorted(states):
+            if eid in moved:      # the event's stored configuration/date was stale and is now corrected: a new baseline, nothing deleted
+                v = store.add_version(eid, states[eid], created_by=CREATED_BY, note="baseline rebuilt: event reference (configuration/date) corrected")
+                rebuilt.append(eid)
+                print(f"  {eid}: event reference corrected; new baseline version {v.version_no} (id {v.version_id})")
+                continue
             rv = rebuild_if_stale(store, eid, states[eid], CREATED_BY)      # a changed seat map: new baseline, nothing deleted
             if rv:
                 rebuilt.append(eid)
@@ -125,6 +131,10 @@ def to_lakebase(states: dict, events: pd.DataFrame, seats: pd.DataFrame, deals: 
             gone = store.delete_unchanged_drafts(eid, CREATED_BY)
             v = store.add_version(eid, states[eid], created_by=CREATED_BY, note="built from the source sheets")
             print(f"  {eid}: draft version {v.version_no} (id {v.version_id}); replaced {gone} earlier draft(s)")
+        gaps = seat_reference_violations(store, sorted(states))
+        print(f"seat references: {'every seat id of every version is in the map' if not gaps else gaps}")
+        if gaps:
+            raise SystemExit(f"seat id mismatch between Lakebase versions and the loaded seat map: {gaps}")
         print(f"stale versions rebuilt: {len(rebuilt)} of {len(states)} events {rebuilt}")
         listing = []
         for eid in sorted(states):

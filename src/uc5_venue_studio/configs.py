@@ -21,6 +21,22 @@ def load_guardrails(path=None) -> dict:
     return g
 
 
+def load_edit_resolvers(path=None) -> dict:
+    """Section/row naming patterns and the reason synonym table for the plain-English edit resolvers."""
+    c = yaml.safe_load(Path(path or CONFIG_DIR / "edit_resolvers.yaml").read_text(encoding="utf-8"))
+    for k in ("section_codes", "section_words", "row_labels", "row_stopwords", "reason_synonyms", "other_literal_not_before"):
+        if not c.get(k):
+            raise ValueError(f"edit_resolvers: '{k}' missing")
+    return c
+
+
+def load_explain_config(path=None) -> dict:
+    c = yaml.safe_load(Path(path or CONFIG_DIR / "explain.yaml").read_text(encoding="utf-8"))
+    if not c.get("placeholders") or not c.get("approval_line") or not c.get("banned_claims"):
+        raise ValueError("explain.yaml: placeholders, approval_line and banned_claims are required")
+    return c
+
+
 def load_jurisdictions(path=None) -> list[dict]:
     raw = yaml.safe_load(Path(path or CONFIG_DIR / "jurisdictions.yaml").read_text(encoding="utf-8"))
     rows = raw["jurisdictions"]

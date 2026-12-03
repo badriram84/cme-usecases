@@ -1,0 +1,16 @@
+# Plain-English edit resolvers (src/uc5_venue_studio/llm): how request text maps to the fields of a typed edit. No model involved.
+# Section codes and row labels follow the seat map's own naming (gen/venue.py): bowl sections are 3 digits (101.., 201..), floor sections are
+# F1, F2, ...; rows are letters A..Z then AA, AB, ... (numeric rows are also accepted).
+section_codes: ['\d{3}', 'F\d{1,2}']
+section_words: [section, sections, sec, secs, sect]
+row_labels: ['[A-Za-z]{1,2}', '\d{1,2}']
+row_stopwords: [of, in, to, is, at, on, by, it, as, or, an, be, so, up, we, my, no, if, me, do, go, he, us]    # two-letter words that are not row labels
+# Reason list = the enum in manifest/ops_schema.json. Free text maps to it through these phrases (whole words, plural allowed, a space also matches a hyphen).
+# A text that names none of them and does not say "other" has no resolvable reason: the tool asks.
+reason_synonyms:
+  camera: [camera, cam, filming, film crew, broadcast, television, tv, videographer, video, tv platform]
+  stage: [stage, staging, riser, catwalk, runway, thrust, extension, b stage]
+  sound: [sound, speaker, audio, mixing, mixer, mix position, monitor desk, monitor, foh, front of house, soundboard, sound board, pa, delay tower]
+  sightline: [sightline, sight line, obstructed, obstruction, blocked view, view is blocked, view blocked, restricted view, limited view, partial view, lighting rig, light rig, lighting tower, rigging, pillar, support beam, scoreboard]
+# "other" / "(other)" names the category literally (not when it is just a word like "other seats").
+other_literal_not_before: [seat, seats, section, sections, row, rows, side, than, half, end, hold, holds, party, parties, team, sponsor, promoter, venue, artist]

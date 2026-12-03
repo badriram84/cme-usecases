@@ -1,81 +1,87 @@
-"""Feature B: "why this price". The LLM turns a card of numbers into 3-5 plain sentences; number_check verifies every number, and a
-failed check shows the deterministic explanation built from the reason codes instead (always available, logged as a fallback)."""
+"""Feature B: "why this price". The model gets a card WITHOUT numbers and returns JSON {"text": "..."} with placeholders such as {current_price}.
+Python fills them from the card. A placeholder that is not on the card, a digit written by the model, a banned claim or a capped/within-limits
+clash sends the reply back to the deterministic template (always available, logged as a fallback). Code adds the approval line to every text."""
+import json
 import re
 import time
 
 from core import llm
+from uc5_venue_studio.llm import explain_text as T
+from uc5_venue_studio.llm.explain_text import deterministic_explanation  # noqa: F401
 
-# deterministic wording check: a hit sends the reply back to the template. A cap is never also "within limits".
-BANNED = re.compile(r"\b(approved|has been changed|final|guaranteed)\b", re.I)
+MAX_OUT = 400     # the reply is about 60 tokens; gpt-oss spends the rest of the cap on reasoning
 _CAP_CLASH = (re.compile(r"\bcap(?:ped|s)?\b", re.I), re.compile(r"\bwithin (?:the )?limits?\b", re.I))
+SYSTEM = ("You explain a ticket price recommendation to a box-office manager. Reply with JSON only: {\"text\": \"...\"}. "
+          "Write 3 to 5 short plain sentences, the way a colleague would say it. "
+          "You never see or write numbers. Refer to a value only through a placeholder in curly braces from the card's \"placeholders\" list, for example "
+          "{current_price} or {change_pct}. Never write a digit or spell out a number, and use no placeholder that is not in the list. "
+          "Placeholder values have no minus sign, so say up or down, higher or lower, ahead or behind in words, following the card's direction and meanings. "
+          "Do not mention reason codes, field names or the card itself. Do not mention approval or sign-off; the system adds that. "
+          "If capped is true, say in one sentence that the engine wanted a move of {uncapped_change_pct} but the step limit of {cap_limit_pct} "
+          "holds it to {change_pct}; never say 'capped' and 'within limits' together. If capped is false, do not mention a cap or the step limit.\n"
+          "Example: {\"text\": \"Section {section} looks underpriced, so the engine suggests raising it from {current_price} to {recommended_price}, a rise of {change_pct}. "
+          "Sales are running ahead of comparable sections by {pace_vs_comps_pct}.\"}")
 
 
 def banned_hits(text: str) -> list[str]:
-    hits = [m.group(0).lower() for m in BANNED.finditer(text)]
+    hits = llm.banned_hits(text, T.CFG["banned_claims"])
     if all(p.search(text) for p in _CAP_CLASH):
         hits.append("capped+within limits")
     return hits
 
-SYSTEM = ("You explain a ticket price recommendation to a box-office manager. Write 3 to 5 short plain sentences, the way a colleague would say it. "
-          "Use only the facts and numbers in the card. Money in dollars. Never add, estimate or compute a number that is not in the card. "
-          "Do not mention reason codes, field names or the card itself. The price is only a proposal: say a person still has to approve it; never say it has been approved. "
-          "If guardrails.capped is true, say the engine wanted the uncapped change but the step limit holds the move to the recommended change; "
-          "never say 'capped' and 'within limits' together. If capped is false, do not mention a cap or the step limit.")
-MAX_OUT = 400     # the reply is about 60 tokens; gpt-oss spends the rest of the cap on reasoning
 
-
-def _dollar(x: float) -> str:
-    return f"${x:,.2f}"
-
-
-def deterministic_explanation(card: dict) -> str:
-    """From the reason codes only. Every number comes from the card, so it always passes number_check."""
-    up = card["direction"] == "increase"
-    s = [f"Section {card['section']}: the engine suggests {'raising' if up else 'lowering'} the price from {_dollar(card['current_price'])} to "
-         f"{_dollar(card['recommended_price'])}, a change of {card['change_pct']:+.1f}%."]
-    codes, p, r = set(card["reason_codes"]), card.get("pace_vs_comparables"), card.get("resale_vs_peers")
-    if "PACE_BEHIND" in codes and p:
-        s.append(f"Sales are behind comparable sections ({p['difference_pct']:+.1f}%).")
-    if "PACE_AHEAD" in codes and p:
-        s.append(f"Sales are ahead of comparable sections ({p['difference_pct']:+.1f}%).")
-    if "RESALE_BELOW_PEERS" in codes and r:
-        s.append(f"Resale asks are below the peer sections ({r['difference_pct']:+.1f}%).")
-    if "RESALE_ABOVE_PEERS" in codes and r:
-        s.append(f"Resale asks are above the peer sections ({r['difference_pct']:+.1f}%).")
-    if "WEEKDAY" in codes:
-        s.append("It is a weekday event, which the pricing allows for.")
-    g = card["guardrails"]
-    if g.get("capped"):
-        s.append(f"The change is limited to {g['max_step_pct']:g}% per step; the uncapped move would have been {g['uncapped_change_pct']:+.1f}%.")
-    if "JURISDICTION_CAP" in codes:
-        s.append("The venue's jurisdiction markup limit also held the price back.")
-    s.append("A person approves every price before it changes.")
-    return " ".join(s)
+def model_card(card: dict) -> dict:
+    """What the model sees: meanings, direction, flags and the names of the placeholders it may use. No number."""
+    p, r = card.get("pace_vs_comparables"), card.get("resale_vs_peers")
+    return {"direction": card["direction"], "capped": bool(card["guardrails"]["capped"]), "reasons": card["reason_codes"],
+            "pace": p and p["meaning"], "resale": r and r["meaning"], "event_context": card.get("event_context") or None,
+            "placeholders": list(T.placeholder_values(card))}
 
 
 def messages(card: dict) -> list[dict]:
-    import json
-    return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "Card:\n" + json.dumps(card, separators=(",", ":"))}]
+    return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "Card:\n" + json.dumps(model_card(card), separators=(",", ":"))}]
+
+
+def check_shown(text: str, card: dict) -> bool:
+    """The render check on the text a user sees: the approval line is there, no placeholder or brace is left, no banned claim, and every
+    number is on the card."""
+    return (text.endswith(T.APPROVAL_LINE) and not re.search(r"[{}]", text) and not llm.banned_hits(text, T.CFG["banned_claims"])
+            and llm.number_check(text, card)[0])
+
+
+def _fallback(card, reason, **extra):
+    return {"text": T.deterministic_explanation(card), "source": "fallback", "reason": reason, "unknown_numbers": [], "template": None, **extra}
 
 
 def explain(card: dict, llm_cfg: dict, log, client=None, request_id: str | None = None) -> dict:
-    """{'text', 'source': 'llm'|'fallback', 'reason', 'unknown_numbers'}. Always returns a text that passed number_check."""
+    """{'text', 'source': 'llm'|'fallback', 'reason', 'template' (the model's text with placeholders), 'banned'}. The shown text always passes check_shown."""
     tier = llm.get_tier(llm_cfg, "small")
     t0 = time.perf_counter()
     try:
         r = llm.call_endpoint(tier.endpoint, messages(card), max_tokens=MAX_OUT, client=client, reasoning_effort=tier.reasoning_effort)
     except Exception as e:  # endpoint failure
         log.add("explain", "small", tier.endpoint, 1, 0, 0, (time.perf_counter() - t0) * 1000, f"fallback:error:{type(e).__name__}", request_id)
-        return {"text": deterministic_explanation(card), "source": "fallback", "reason": f"endpoint error {type(e).__name__}", "unknown_numbers": []}
+        return _fallback(card, f"endpoint error {type(e).__name__}")
     ms = (time.perf_counter() - t0) * 1000
-    ok, bad = llm.number_check(r.text, card) if r.text else (False, [])
-    hits = banned_hits(r.text) if ok else []
-    if ok and hits:
-        log.add("explain", "small", tier.endpoint, 1, r.tokens_in, r.tokens_out, ms, "fallback:banned_phrase", request_id)
-        return {"text": deterministic_explanation(card), "source": "fallback", "reason": f"banned wording: {hits}", "unknown_numbers": [], "banned": hits}
-    if ok:
-        log.add("explain", "small", tier.endpoint, 1, r.tokens_in, r.tokens_out, ms, "ok", request_id)
-        return {"text": r.text, "source": "llm", "reason": None, "unknown_numbers": []}
-    why = "empty reply" if not r.text else f"numbers not in the card: {bad}"
-    log.add("explain", "small", tier.endpoint, 1, r.tokens_in, r.tokens_out, ms, "fallback:number_check" if r.text else "fallback:empty", request_id)
-    return {"text": deterministic_explanation(card), "source": "fallback", "reason": why, "unknown_numbers": bad}
+
+    def done(outcome, reason, **extra):
+        log.add("explain", "small", tier.endpoint, 1, r.tokens_in, r.tokens_out, ms, outcome, request_id)
+        return _fallback(card, reason, **extra)
+
+    try:
+        tpl = llm.parse_text_reply(r.text)
+    except ValueError as e:
+        return done("fallback:json", str(e))
+    values = T.placeholder_values(card)
+    errs = llm.check_template(tpl, values)
+    if errs:
+        return done("fallback:render_check", "; ".join(errs), template=tpl)
+    shown = llm.fill(tpl, values)
+    hits = banned_hits(shown)
+    if hits:
+        return done("fallback:banned_phrase", f"banned wording: {hits}", template=tpl, banned=hits)
+    shown = T.with_approval(shown)
+    if not check_shown(shown, card):      # a filled value or the model's words disagree with the card
+        return done("fallback:number_check", "rendered text failed the final check", template=tpl)
+    log.add("explain", "small", tier.endpoint, 1, r.tokens_in, r.tokens_out, ms, "ok", request_id)
+    return {"text": shown, "source": "llm", "reason": None, "unknown_numbers": [], "template": tpl}

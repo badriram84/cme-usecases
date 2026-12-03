@@ -1,0 +1,19 @@
+# "Why this price" (src/uc5_venue_studio/llm/explain*.py). The model returns {"text": "..."} with placeholders; Python fills them from the card.
+# Values are shown without a minus sign (the text says up or down in words). money = $1,234.50, pct = 10.0%, text = as is.
+placeholders:
+  section: text
+  current_price: money
+  recommended_price: money
+  change_amount: money
+  change_pct: pct
+  uncapped_change_pct: pct
+  cap_limit_pct: pct
+  resale_vs_peers_pct: pct
+  pace_vs_comps_pct: pct
+# Added by code after every explanation (model or template); the model is told not to mention approval.
+approval_line: "Recommendation only. Needs approval before any price change."
+# Whole phrases; a hit in the model's text sends the reply back to the template.
+banned_claims: [has been approved, is approved, final price, has been changed, guaranteed]
+# uc5_llm_eval: the explain gates are judged on the top n sections at gate_days_out (a decision day not used while the prompt was written);
+# the info day is reported for comparison only.
+eval: {top_n: 50, gate_days_out: 30, info_days_out: 14}

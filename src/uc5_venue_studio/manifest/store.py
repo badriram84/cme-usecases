@@ -74,6 +74,9 @@ class MemoryStore(_Base):
     def version_seat_hash(self, version_id) -> str:
         return seat_map_hash(self.get(version_id).state.seatmap.seat_id)
 
+    def seat_reference_gaps(self, event_id) -> list[tuple]:
+        return []      # a version carries its own seat map in memory
+
     def versions(self, event_id) -> list[dict]:
         return [v.meta() for v in sorted(self._v.values(), key=lambda x: x.version_no) if v.event_id == event_id]
 
@@ -99,8 +102,9 @@ class PgStore(_Base):
         else:
             cur.executemany(f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join(['%s'] * len(cols))})", rows)
 
-    def ensure_reference(self, venue: dict, configs: dict, seats: dict, events: list[dict]) -> None:
-        """Insert the venue, configurations, sections, seats and events that are not there yet.
+    def ensure_reference(self, venue: dict, configs: dict, seats: dict, events: list[dict]) -> list[str]:
+        """Insert the venue, configurations, sections and seats that are not there yet; upsert the events. Returns the ids of events whose
+        configuration or date changed.
         `configs` {configuration_id: name}; `seats` {configuration_id: seats frame with x, y, scores}."""
         cur = self.conn.cursor()
         cur.execute("INSERT INTO venue (venue_id, name, state) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
@@ -120,12 +124,33 @@ class PgStore(_Base):
             if rows:
                 self._copy("seat", ["seat_id", "configuration_id", "section_id", "row_label", "seat_number", "x", "y",
                                     "is_accessible", "is_companion", "view_score", "distance_score"], rows)
+        changed = []
         for e in events:
+            cur.execute("SELECT configuration_id, event_date FROM event WHERE event_id = %s", (e["event_id"],))
+            had = cur.fetchone()
+            # an upsert: the event row follows the source tables. DO NOTHING left old configuration/date values in place after the data was
+            # regenerated, so a version built from the current map was read back against the wrong seat map.
             cur.execute("INSERT INTO event (event_id, venue_id, configuration_id, category, event_date, on_sale_date, state) "
-                        "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (event_id) DO UPDATE SET venue_id = EXCLUDED.venue_id, "
+                        "configuration_id = EXCLUDED.configuration_id, category = EXCLUDED.category, event_date = EXCLUDED.event_date, "
+                        "on_sale_date = EXCLUDED.on_sale_date, state = EXCLUDED.state",
                         (e["event_id"], e["venue_id"], e["configuration_id"], e["category"], e["event_date"],
                          e["on_sale_date"], e["state"]))
+            if had and (had[0] != e["configuration_id"] or str(had[1]) != str(e["event_date"])[:10]):
+                changed.append(e["event_id"])
         self.conn.commit()
+        return changed
+
+    def seat_reference_gaps(self, event_id) -> list[tuple]:
+        """[(version_no, seats missing from the event's configuration)] for every version of the event that holds a seat id the map lacks."""
+        cur = self.conn.cursor()
+        cur.execute("SELECT v.version_no, count(*) FROM manifest_seat ms JOIN manifest_version v ON v.version_id = ms.version_id "
+                    "JOIN manifest mf ON mf.manifest_id = v.manifest_id JOIN event e ON e.event_id = mf.event_id "
+                    "LEFT JOIN seat s ON s.seat_id = ms.seat_id AND s.configuration_id = e.configuration_id "
+                    "WHERE mf.event_id = %s AND s.seat_id IS NULL GROUP BY v.version_no ORDER BY v.version_no", (event_id,))
+        out = [(int(a), int(b)) for a, b in cur.fetchall()]
+        self.conn.commit()
+        return out
 
     def _seatmap(self, configuration_id) -> SeatMap:
         if configuration_id not in self._maps:
