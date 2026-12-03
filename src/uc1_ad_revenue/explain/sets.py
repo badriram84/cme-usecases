@@ -29,3 +29,17 @@ def select_gate(cards: list[dict], dev_cards: list[dict], n: int) -> list[dict]:
     """The next n cards by priority (cards is sorted high to low), skipping the dev cases."""
     skip = {(c["case_key"], c["rule_code"]) for c in dev_cards if c}
     return [c for c in cards if (c["case_key"], c["rule_code"]) not in skip][:n]
+
+
+def select_gate_v2(cards: list[dict], dev_cards: list[dict], v1: list[dict], n: int) -> list[dict]:
+    """Gate set v2: n cases by priority, excluding the dev and gate-v1 cases. First the highest-priority case of every rule code that has one
+    left, then the rest by priority. Returned sorted high to low."""
+    skip = {(c["case_key"], c["rule_code"]) for c in list(dev_cards) + list(v1) if c}
+    left = [c for c in cards if (c["case_key"], c["rule_code"]) not in skip]
+    first = {}
+    for c in left:
+        first.setdefault(c["rule_code"], c)
+    pick = list(first.values())[:n]
+    ids = {id(c) for c in pick}
+    pick += [c for c in left if id(c) not in ids][: n - len(pick)]
+    return sorted(pick, key=lambda c: (-c["priority"], c["case_key"], c["rule_code"]))
