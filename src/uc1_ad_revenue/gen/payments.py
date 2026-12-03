@@ -38,8 +38,9 @@ from uc1_ad_revenue.gen.common import (  # noqa: F401
 )
 
 
-def _payment_frame(cfg, rng, inv, inv_meta, truth):
-    """Payments: every invoice paid in full, some in two installments; a few overpaid or underpaid."""
+def _payment_frame(cfg, rng, inv, inv_meta, truth, blocked=frozenset()):
+    """Payments: every invoice paid in full, some in two installments; a few overpaid or underpaid. Payment truth is keyed on an
+    invoice's first line, so invoices in `blocked` (they carry a decoy line-month) never get a payment plant."""
     # payments: every invoice paid in full, some in two installments; a few overpaid
     t = cfg["targets"]
     n_inv = len(inv_meta)
@@ -48,7 +49,7 @@ def _payment_frame(cfg, rng, inv, inv_meta, truth):
     over_cfg = cfg["planted"]["overpaid"]
     n_over = max(1, int(round(over_cfg["count"] * cfg["scale"])))
     big = [i for i in range(n_inv) if inv_meta[i]["total"] > 0]
-    over = set(int(i) for i in rng.permutation(big)[:n_over])
+    over = set([int(i) for i in rng.permutation(big) if inv_meta[int(i)]["invoice_id"] not in blocked][:n_over])   # a conflict takes the next one in the same draw
     pays = []
     for i, meta in enumerate(inv_meta):
         pay_end = _month_end(meta["ms"]) + timedelta(days=int(rng.integers(20, 51)))
@@ -74,7 +75,7 @@ def _payment_frame(cfg, rng, inv, inv_meta, truth):
     if under_cfg:
         n_under = int(rng.integers(under_cfg["count_min"], under_cfg["count_max"] + 1))
         pool = [i for i in range(n_inv) if i not in over and inv_meta[i]["total"] >= under_cfg.get("min_invoice_total", 200)]
-        shorted = [int(x) for x in rng.permutation(pool)[:n_under]]
+        shorted = [int(x) for x in rng.permutation(pool) if inv_meta[int(x)]["invoice_id"] not in blocked][:n_under]
         for i in shorted:
             meta = inv_meta[i]
             short = round(meta["total"] * float(rng.uniform(under_cfg["pct_min"], under_cfg["pct_max"])) / 100, 2)
@@ -86,7 +87,7 @@ def _payment_frame(cfg, rng, inv, inv_meta, truth):
                       f"Paid {short:.2f} less than billed on {meta['invoice_id']}")
     if cfg.get("hard_mode") and cfg["hard"].get("edge"):
         from uc1_ad_revenue.gen.payments_edge import plant_edge_underpaid
-        plant_edge_underpaid(cfg, pays, inv_meta, truth, over | set(shorted if under_cfg else []))
+        plant_edge_underpaid(cfg, pays, inv_meta, truth, over | set(shorted if under_cfg else []), blocked)
     pays.sort(key=lambda r: (r["payment_date"], r["remittance_invoice_id"]))
     for j, p in enumerate(pays):
         p["payment_id"] = f"PAY-{30001 + j}"

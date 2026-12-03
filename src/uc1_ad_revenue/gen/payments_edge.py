@@ -4,13 +4,13 @@ from __future__ import annotations
 from core import gen as coregen
 
 
-def plant_edge_underpaid(cfg, pays, inv_meta, truth, taken: set) -> int:
+def plant_edge_underpaid(cfg, pays, inv_meta, truth, taken: set, blocked=frozenset()) -> int:
     e = cfg["hard"]["edge"]
     n = max(1, int(round(e["underpaid_count"] * cfg["scale"])))
     rng = coregen.make_rng(int(cfg["seed"]) + 19)
     pool = [i for i in range(len(inv_meta)) if i not in taken and inv_meta[i]["total"] >= e["underpaid_min_invoice_total"]]
     done = 0
-    for i in (int(x) for x in rng.permutation(pool)[:n]):
+    for i in [int(x) for x in rng.permutation(pool) if inv_meta[int(x)]["invoice_id"] not in blocked][:n]:
         meta = inv_meta[i]
         short = round(float(rng.uniform(*e["underpaid_usd"])), 2)
         last = max((p for p in pays if p["remittance_invoice_id"] == meta["invoice_id"]), key=lambda p: p["payment_date"])

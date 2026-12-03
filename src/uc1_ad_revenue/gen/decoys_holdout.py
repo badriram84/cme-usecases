@@ -196,7 +196,11 @@ def k_outage_fallback(rng, cfg, lms, t, taken, n):
         mask = _month_sel(d3, asid, lm)
         if not mask.any():
             continue
-        vendor = d3.loc[mask, "vendor"].iloc[0] if "vendor" in d3.columns else VENDOR
+        # An outage row clears every line of its vendor, so the decoy line gets a vendor of its own for that month: the outage cannot
+        # reach (and mask) any other line's truth.
+        vendor = f"Fieldmark Verification {len(t['vendor_outage']) + 1}"
+        if "vendor" in d3.columns:
+            d3.loc[mask, "vendor"] = vendor
         for c in D3C:
             d3.loc[mask, c] = pd.array([0] * int(mask.sum()), dtype="Int64")
         units = int(t["delivery_1p"].loc[_month_sel(t["delivery_1p"], asid, lm), "impressions"].astype(float).sum())
@@ -213,7 +217,7 @@ KINDS = [("L11_comm_amend", "L11", k_comm_amend), ("PAY_credit_netted", "underpa
          ("L4_outage_fallback", "L4", k_outage_fallback)]
 
 
-def plant_holdout(cfg: dict, lms: list, tables: dict, taken: set) -> list[dict]:
+def plant_holdout(cfg: dict, lms: list, tables: dict, taken) -> list[dict]:
     rng = coregen.make_rng(int(cfg["seed"]) + STREAM_OFFSET)
     n = max(1, int(round(8 * cfg["scale"])))
     rows = []
