@@ -7,7 +7,7 @@ import numpy as np
 
 
 def _shapes(m) -> list[str]:
-    """'sections 101-124: rows A-P, seats 1-18' for every group of sections with the same shape."""
+    """'sections 101, 102, ...: rows A-P, seats 1-18' for every group of sections with the same shape. Sections are listed one by one, never as a range."""
     groups: dict = {}
     for sec in sorted(m.sections):
         sel = m.section == sec
@@ -16,8 +16,7 @@ def _shapes(m) -> list[str]:
         groups.setdefault(key, []).append(sec)
     out = []
     for (r0, r1, s0, s1), secs in groups.items():
-        lo, hi = secs[0], secs[-1]
-        names = f"sections {lo}-{hi}" if len(secs) > 1 else f"section {lo}"
+        names = f"sections {', '.join(secs)}" if len(secs) > 1 else f"section {secs[0]}"
         out.append(f"{names}: rows {r0}-{r1}, seats {s0}-{s1}")
     return out
 

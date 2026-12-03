@@ -3,6 +3,7 @@ base: endpoint call and token helpers (the old core.llm module); numcheck: numbe
 calls: call policy with retries, token/latency capture and the llm_calls log."""
 from core.llm.base import *  # noqa: F401,F403
 from core.llm.base import _card_numbers, _content_text  # noqa: F401
-from core.llm.calls import LLM_CALLS_COLS, LLM_CALLS_DDL, CallLog, PolicyResult, parse_json, run_policy  # noqa: F401
+from core.llm.calls import LLM_CALLS_COLS, LLM_CALLS_DDL, CallLog, Escalate, PolicyResult, parse_json, run_policy  # noqa: F401
 from core.llm.numcheck import number_check  # noqa: F401
 from core.llm.tiers import Tier, est_cost, est_dbu, get_tier, load_llm_config  # noqa: F401
+from core.llm.provenance import Untraced, check_provenance, normalize  # noqa: F401,E402

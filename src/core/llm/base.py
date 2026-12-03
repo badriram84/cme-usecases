@@ -80,9 +80,10 @@ def call_endpoint(endpoint: str, messages: list[dict], max_tokens: int = 300,
     if client is None:
         from databricks.sdk import WorkspaceClient
         client = WorkspaceClient().serving_endpoints.get_open_ai_client()
-    resp = client.chat.completions.create(
+    from core.llm.backoff import with_backoff
+    resp = with_backoff(lambda: client.chat.completions.create(
         model=endpoint, messages=messages, max_tokens=max_tokens, temperature=temperature,
-        **({"extra_body": extra_body} if extra_body else {}))
+        **({"extra_body": extra_body} if extra_body else {})))
     usage = resp.usage
     return LLMResult(
         text=_content_text(resp.choices[0].message.content).strip(),

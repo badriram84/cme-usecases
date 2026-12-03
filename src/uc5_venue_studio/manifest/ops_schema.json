@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Manifest edit ops",
+  "description": "A list of typed edits to one manifest version. Seats are always a range inside one row (section, row, seat_from..seat_to). Dates are YYYY-MM-DD. Nothing is applied unless it passes the checks.",
+  "type": "array",
+  "minItems": 1,
+  "maxItems": 50,
+  "items": {
+    "oneOf": [
+      {
+        "title": "kill_range",
+        "type": "object",
+        "required": ["op", "section", "row", "seat_from", "seat_to", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "op": {"const": "kill_range"},
+          "section": {"type": "string", "minLength": 1},
+          "row": {"type": "string", "minLength": 1},
+          "seat_from": {"type": "integer", "minimum": 1},
+          "seat_to": {"type": "integer", "minimum": 1},
+          "reason": {"enum": ["camera", "stage", "sound", "sightline", "other"]},
+          "status": {"enum": ["confirmed", "pending"], "default": "confirmed"}
+        }
+      },
+      {
+        "title": "unkill_range",
+        "type": "object",
+        "required": ["op", "section", "row", "seat_from", "seat_to"],
+        "additionalProperties": false,
+        "properties": {
+          "op": {"const": "unkill_range"},
+          "section": {"type": "string", "minLength": 1},
+          "row": {"type": "string", "minLength": 1},
+          "seat_from": {"type": "integer", "minimum": 1},
+          "seat_to": {"type": "integer", "minimum": 1}
+        }
+      },
+      {
+        "title": "hold_range",
+        "type": "object",
+        "required": ["op", "party", "section", "row", "seat_from", "seat_to", "release_date"],
+        "additionalProperties": false,
+        "properties": {
+          "op": {"const": "hold_range"},
+          "party": {"enum": ["artist", "promoter", "sponsor", "team", "venue"]},
+          "section": {"type": "string", "minLength": 1},
+          "row": {"type": "string", "minLength": 1},
+          "seat_from": {"type": "integer", "minimum": 1},
+          "seat_to": {"type": "integer", "minimum": 1},
+          "release_date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+          "accessible": {"type": "boolean", "default": false, "description": "true when the range includes accessible seats and the flag is carried through"}
+        }
+      },
+      {
+        "title": "release_hold",
+        "type": "object",
+        "required": ["op"],
+        "additionalProperties": false,
+        "description": "Release holds of one party, or the holds inside a seat range, or both. Needs a party or a full range.",
+        "properties": {
+          "op": {"const": "release_hold"},
+          "party": {"enum": ["artist", "promoter", "sponsor", "team", "venue"]},
+          "section": {"type": "string", "minLength": 1},
+          "row": {"type": "string", "minLength": 1},
+          "seat_from": {"type": "integer", "minimum": 1},
+          "seat_to": {"type": "integer", "minimum": 1}
+        }
+      },
+      {
+        "title": "set_price_level",
+        "type": "object",
+        "required": ["op", "section", "row", "seat_from", "seat_to", "price_level"],
+        "additionalProperties": false,
+        "properties": {
+          "op": {"const": "set_price_level"},
+          "section": {"type": "string", "minLength": 1},
+          "row": {"type": "string", "minLength": 1},
+          "seat_from": {"type": "integer", "minimum": 1},
+          "seat_to": {"type": "integer", "minimum": 1},
+          "price_level": {"type": "integer", "minimum": 1}
+        }
+      }
+    ]
+  }
+}
