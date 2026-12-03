@@ -44,7 +44,7 @@ def _shift_payment(t, inv_id, delta):
     p = _pays(t, inv_id)
     if p.empty:
         return False
-    i = p["payment_date"].idxmax()
+    i = pd.to_datetime(p["payment_date"]).idxmax()
     t["payments"].loc[i, "amount"] = round(float(t["payments"].loc[i, "amount"]) + delta, 2)
     return True
 
