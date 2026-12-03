@@ -8,7 +8,7 @@ import yaml
 from core import llm
 from uc1_ad_revenue.explain.config import ROOT
 
-BASE = ("gap_amount", "invoice_period", "line_id", "advertiser", "clause_id", "section_ref", "months", "invoice_id")   # always on a card when known
+BASE = ("gap_amount", "invoice_period", "line_id", "advertiser", "clause_id", "section_ref", "months", "n_months", "invoice_id")   # always on a card when known
 
 
 @lru_cache(maxsize=2)
@@ -25,7 +25,7 @@ def required(card: dict, ef: dict | None = None) -> list[str]:
     ef, v = ef or load_fields(), card["values"]
     out = [f for f in ef["rules"].get(card["rule_code"], {}).get("fields", []) if any(a in v for a in f.split("|"))]
     if card["n_findings"] > 1 and "months" in v:
-        out = ["gap_amount", "months"]
+        out = ["gap_amount", "n_months", "months"]
     return out
 
 
@@ -64,6 +64,12 @@ def next_action(card: dict, ef: dict | None = None) -> str:
     ef = ef or load_fields()
     t = fill_all(ef["rules"].get(card["rule_code"], {}).get("next_action", ""), card)
     return t or "Next step: review the evidence rows and decide with the account owner."
+
+
+def caveat(card: dict, ef: dict | None = None) -> str:
+    """A fixed line added by code (never the model): an L12 line matched by elimination must be confirmed by a person."""
+    ef = ef or load_fields()
+    return ef["labels"]["inferred_caveat"] if card.get("inferred_match") else ""
 
 
 def example_text(card: dict, ef: dict | None = None) -> str:

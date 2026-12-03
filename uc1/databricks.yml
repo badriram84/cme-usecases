@@ -13,6 +13,10 @@ sync:
     - ../config
     - ../sql/uc1
     - .
+  include:
+    - app/src/**
+    - app/config/**
+    - app/sql/**
 
 variables:
   catalog:
@@ -39,6 +43,9 @@ variables:
   eval_sets:
     description: "uc1_llm_eval: dev (prompt rounds), gate (judged once) or both"
     default: both
+  lakebase_user:
+    description: Postgres role for Lakebase logins (default is the Databricks user running the deploy; nothing personal is stored in the repo)
+    default: ${workspace.current_user.userName}
   llm_small:
     description: Small LLM serving endpoint
     default: databricks-gpt-oss-20b

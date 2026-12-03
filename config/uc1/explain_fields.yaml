@@ -11,6 +11,7 @@ labels:
   basis: {"1p": "first-party ad server count", "3p": "third-party verification count", currency: "fixed currency amount", flat: "fixed currency amount"}
   mapping_reason: {no_reference: "the invoice line carries no order reference", reference_not_in_orders: "the reference on the invoice line is not a known order line"}
   makegood_status: "no makegood is scheduled for this month"
+  inferred_caveat: "Matched by elimination. Please confirm the order reference."
   payment_terms_note:
     underpaid: "Terms: invoices are paid in full by the due date unless a discount, bank fee or credit memo explains the difference."
     overpaid: "Terms: extra cash beyond the invoice total is not revenue and is applied to the next invoice or refunded on request."
@@ -43,7 +44,7 @@ rules:
   L10:
     fields: [notice_days_required, notice_days_given, fee_amount]
     guidance: "Say how many days of notice the order requires, how many were given, that no cancellation fee was invoiced, and the fee amount."
-    fallback: "{advertiser} line {line_id} was cancelled with {notice_days_given} days of notice and the order requires {notice_days_required}. No cancellation fee was invoiced; the fee is {fee_amount}."
+    fallback: "{advertiser} line {line_id} was cancelled with {notice_days_given} days of notice and the order requires {notice_days_required}. No cancellation fee was invoiced."
     next_action: "Next step: confirm no written fee waiver exists, then invoice the cancellation fee of {fee_amount}."
   L11:
     fields: [rate_contract, rate_invoiced, commission_contract, commission_invoiced, gap_amount]
@@ -65,5 +66,5 @@ rules:
     guidance: "Say how much the invoice billed, how much cash was applied, the difference, and how the extra cash is handled under the terms."
     fallback: "Invoice {invoice_id} billed {billed} and the cash applied is {paid}, a difference of {difference}. {payment_terms_note}"
     next_action: "Next step: apply the extra cash of {difference} to the next invoice, or refund it on request."
-multi_month_fallback: "{advertiser} line {line_id} shows this gap ({rule_label}) in several months: {months}. The money at stake in total is {gap_amount}."
-multi_month_guidance: "This case covers several months and has no per-month counts: say which months are affected with {months}, which two systems disagree, and the total money at stake with {gap_amount}. Use no other figure."
+multi_month_fallback: "{advertiser} line {line_id} shows this gap ({rule_label}) in {n_months} months: {months}. The money at stake in total is {gap_amount}. The per-month table on the card gives the figures for each month."
+multi_month_guidance: "This case covers several months and has no per-month counts: say how many months are affected with {n_months}, which months with {months}, which two systems disagree, and the total money at stake with {gap_amount}. Point to the per-month table. Use no other figure."

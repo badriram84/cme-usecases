@@ -1,5 +1,9 @@
 # UC1 case explainer and draft note (src/uc1_ad_revenue/explain). Everything a gate or a check depends on lives here, set before a run.
 # The model writes text with placeholders; Python fills every number. A human approves every external note.
+app:                         # the Revenue Review app: a hung endpoint is cut at timeout and tried once more, then the template is shown
+  llm_timeout_s: 25
+  llm_retries: 1
+  age_buckets: [30, 60, 90]     # queue age filter: 0-30, 31-60, 61-90, 91+ days
 budgets:                      # per-call token budgets; max_tokens_out is passed to the endpoint
   explain: {tier: small, tokens_in: 1500, tokens_out: 250}
   draft: {tier: mid, tokens_in: 2500, tokens_out: 500}

@@ -4,7 +4,7 @@ SELECT p.finding_id, p.order_line_id, CAST(p.invoice_period AS STRING) AS invoic
        CAST(p.gap_amt AS DOUBLE) AS gap_amt, CAST(p.recoverable_amt AS DOUBLE) AS recoverable_amt, p.priority_score, p.age_days,
        f.evidence, f.invoice_id,
        CAST(l.billed_amt AS DOUBLE) AS billed, CAST(l.billable_amt AS DOUBLE) AS billable, CAST(l.paid_amt AS DOUBLE) AS paid,
-       o.advertiser_name, o.channel, o.billing_basis, o.end_date AS flight_end, d.booked_daypart,
+       o.advertiser_name, o.channel, o.bonus_units, p.inferred_match, o.billing_basis, o.end_date AS flight_end, d.booked_daypart,
        c.clause_id, c.section_ref, c.title AS clause_title, c.summary AS clause_summary, c.offers_makegood,
        COALESCE(p.order_line_id, concat('unmatched:', p.finding_id)) AS case_key
 FROM ${catalog}.${schema}.gold_findings_priority p
