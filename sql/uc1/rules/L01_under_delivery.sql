@@ -2,8 +2,8 @@
 -- Delivered is the line's billing-basis count (first party for 1p and linear spots, third party otherwise).
 -- A shortfall is not a finding when a makegood is scheduled inside its window (has_makegood) or a standing credit memo already
 -- covers it (credited_amt reaches the shortfall value, within the dollar tolerance).
--- Third-party lines with vendor-outage days are skipped (the count is incomplete). Cancelled lines are skipped (a cancelled line is expected to under-deliver). Differences within the rounding tolerance are green.
--- Placeholders: ${catalog}, ${schema}, ${delivery_green_min}, ${delivery_amber_min}, ${rounding_tolerance_units}, ${billed_green_abs_max}.
+-- Third-party lines whose count is cut well below 1P on vendor-outage days are skipped (incomplete count). Cancelled lines are skipped (a cancelled line is expected to under-deliver). Differences within the rounding tolerance are green.
+-- Placeholders: ${catalog}, ${schema}, ${delivery_green_min}, ${delivery_amber_min}, ${rounding_tolerance_units}, ${billed_green_abs_max}, ${p1p3_amber_max}.
 
 DELETE FROM ${catalog}.${schema}.gold_gap_findings WHERE gap_code = 'L1';
 
@@ -20,7 +20,7 @@ FROM (
   FROM (SELECT *, CASE billing_basis WHEN '1p' THEN served_units WHEN '3p' THEN basis_units ELSE measured_units END AS delivered_units
         FROM l_parts
         WHERE guarantee_type = 'guaranteed' AND cancelled_date IS NULL AND NOT has_makegood
-          AND NOT (billing_basis = '3p' AND outage_days > 0))   -- a third-party count is incomplete on vendor-outage days: not under-delivery
+          AND NOT (billing_basis = '3p' AND outage_days > 0 AND (served_units - measured_units) * 100 / NULLIF(served_units, 0) > ${p1p3_amber_max}))   -- the 3P count fell far below 1P on vendor-outage days: incomplete, not under-delivery
   WHERE delivered_units IS NOT NULL
 )
 -- a shortfall of up to one day of average delivery is a day-boundary effect (month-end delivery recorded on the next day), not under-delivery
