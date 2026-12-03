@@ -9,7 +9,7 @@ from uc5_venue_studio.db import migrate
 ROOT = Path(__file__).resolve().parents[1]
 MIG_DIR = ROOT / "src" / "uc5_venue_studio" / "db" / "migrations"
 TABLES = ["venue", "configuration", "section", "seat", "event", "manifest", "manifest_version",
-          "manifest_seat", "price_level", "allotment_decision"]
+          "manifest_seat", "price_level", "allotment_decision", "price_decisions"]
 
 
 def _created(sql):
@@ -109,7 +109,7 @@ def test_apply_runs_pending_in_order_without_a_database():
     creates = [s for s in conn.log if s.startswith("CREATE TABLE") and "schema_migrations" not in s]
     assert [re.match(r"CREATE TABLE (\w+)", s).group(1) for s in creates] == [
         "venue", "configuration", "section", "seat", "event", "manifest", "manifest_version",
-        "manifest_seat", "price_level", "allotment_decision"]
+        "manifest_seat", "price_level", "allotment_decision", "price_decisions"]
     again = FakeConn({m.version: m.checksum for m in migs})
     assert migrate.apply_migrations(again, migs, log=lambda *_: None) == []
     assert not any(s.startswith("CREATE TABLE venue") for s in again.log)
