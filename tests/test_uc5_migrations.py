@@ -114,7 +114,7 @@ def test_apply_runs_pending_in_order_without_a_database():
     assert migrate.apply_migrations(again, migs, log=lambda *_: None) == []
     assert not any(s.startswith("CREATE TABLE venue") for s in again.log)
     partial = FakeConn({1: migs[0].checksum})
-    assert migrate.apply_migrations(partial, migs, log=lambda *_: None) == [2, 3, 4, 5, 6]
+    assert migrate.apply_migrations(partial, migs, log=lambda *_: None) == [2, 3, 4, 5, 6, 7]
     with pytest.raises(RuntimeError):
         migrate.apply_migrations(FakeConn({1: "stale"}), migs, log=lambda *_: None)
 
