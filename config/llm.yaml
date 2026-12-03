@@ -1,0 +1,19 @@
+# Shared LLM tiers (src/core/llm). Endpoints can be overridden per job (bundle variables llm_small / llm_mid).
+# max_tokens_in is the prompt budget a feature must stay under; max_tokens_out caps one reply (gpt-oss spends part of it on reasoning).
+tiers:
+  small:
+    endpoint: databricks-gpt-oss-20b
+    max_tokens_in: 2000
+    max_tokens_out: 1200
+    reasoning_effort: low
+  mid:
+    endpoint: databricks-gpt-oss-120b
+    max_tokens_in: 2000
+    max_tokens_out: 1600
+    reasoning_effort: low
+retry:
+  json_attempts_per_tier: 1      # a parse or validation failure moves to the next step of the feature's policy
+# USD per 1M tokens, per endpoint. null = unknown: est_cost is then null. Rates are never guessed; fill them from the workspace pricing page.
+llm_rates:
+  databricks-gpt-oss-20b: {in: null, out: null}
+  databricks-gpt-oss-120b: {in: null, out: null}

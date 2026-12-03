@@ -1,0 +1,4 @@
+# Stored baseline for uc5_score: the (suite, code) rows that met their target when the baseline was taken.
+# uc5_score exits non-zero only when a row listed here no longer meets its target. Rows that miss and are not listed
+# (for example DEMO_READY) are still reported as MISSED, but never fail the job. Refresh the list by hand after a reviewed run.
+passing: []

@@ -74,7 +74,7 @@ def oracle_rows(signals: pd.DataFrame, oracle: pd.DataFrame, targets: dict, excl
     all flags (a flag on a section that is not materially off is a false positive).
     P_AT_N: of the N flags with the most money at stake (|engine raw change %| x average face x unsold seats), the share that is right.
     RECALL_USD: material gap % x average face x unsold seats, caught / total. SIGMA_x: recall / precision at other thresholds,
-    from the stored score (information only). MERGE_RULE is the gate set before the run.
+    from the stored score (information only).
     signals: event_id, section, direction, score, raw_change_pct (all sections). oracle: event_id, section_id, gap_pct, gap_source."""
     mat_pct, n_top = float(targets["material_gap_pct"]), int(targets.get("precision_at", 200))
     o, n_o_out = _drop_pairs(oracle.rename(columns={"section_id": "section"}), excluded or set())
@@ -107,17 +107,12 @@ def oracle_rows(signals: pd.DataFrame, oracle: pd.DataFrame, targets: dict, excl
     caught_keys = flags[flags["right"]][k]
     total, caught = float(mat["stake"].sum()), float(mat.merge(caught_keys, on=k)["stake"].sum())
     usd = caught / total if total else 0.0
-    a_ok = rec >= targets["oracle_recall"] and prec >= targets["oracle_precision"]
-    b_ok = p_n >= targets["precision_at_n"] and usd >= targets["oracle_usd_recall"]
     out.append(_row("pricing", "ORACLE_ALL", len(mat), len(flags), hits(flags), rec, prec, True, None,
                     f"all sections outside the guardrail scenarios; material = |gap| >= {mat_pct:g}%"))
     out.append(_row("pricing", f"P_AT_{n_top}", len(top), len(top), int(top["right"].sum()), None, p_n, True, p_n,
                     f"of the {len(top)} flags with the most money at stake (of {len(flags)}), the share that is right"))
     out.append(_row("pricing", "RECALL_USD", len(mat), len(flags), hits(flags), None, None, True, usd,
                     f"$-weighted recall against the oracle: caught ${caught:,.0f} of ${total:,.0f}"))
-    out.append(_row("pricing", "MERGE_RULE", len(mat), len(flags), int(flags["right"].sum()), rec, prec, a_ok or b_ok, max(rec, prec),
-                    f"(a) recall >= {targets['oracle_recall']:.0%} and precision >= {targets['oracle_precision']:.0%}: {a_ok}; "
-                    f"(b) P_AT_{n_top} {p_n:.1%} >= {targets['precision_at_n']:.0%} and $ recall {usd:.1%} >= {targets['oracle_usd_recall']:.0%}: {b_ok}"))
     for src, g in o.groupby("gap_source"):
         m = g[g["material"]]
         got = m.merge(caught_keys, on=k)

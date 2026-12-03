@@ -1,0 +1,96 @@
+"""One call function (prompt in, parsed JSON out) with a retry policy, token and latency capture, and the llm_calls log."""
+import json
+import re
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+
+from core.llm import base
+from core.llm.tiers import est_cost, get_tier
+
+LLM_CALLS_DDL = ("ts TIMESTAMP, feature STRING, tier STRING, model STRING, attempt INT, tokens_in INT, tokens_out INT, "
+                 "latency_ms INT, outcome STRING, est_cost DOUBLE, request_id STRING")
+LLM_CALLS_COLS = [c.split()[0] for c in LLM_CALLS_DDL.split(", ")]
+
+
+def parse_json(text: str):
+    """JSON from a reply: plain, in a code fence, or the first balanced array/object inside prose. Raises ValueError."""
+    t = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
+    try:
+        return json.loads(t)
+    except ValueError:
+        pass
+    for open_, close in (("[", "]"), ("{", "}")):
+        i, j = t.find(open_), t.rfind(close)
+        if 0 <= i < j:
+            try:
+                return json.loads(t[i:j + 1])
+            except ValueError:
+                continue
+    raise ValueError("the reply is not valid JSON")
+
+
+class CallLog:
+    """Rows for the per-use-case Delta table llm_calls; flush() appends them."""
+
+    def __init__(self, cfg: dict):
+        self.cfg, self.rows = cfg, []
+
+    def add(self, feature, tier, model, attempt, tokens_in, tokens_out, latency_ms, outcome, request_id=None):
+        self.rows.append({"ts": datetime.now(timezone.utc).replace(tzinfo=None), "feature": feature, "tier": tier, "model": model,
+                          "attempt": int(attempt), "tokens_in": int(tokens_in), "tokens_out": int(tokens_out), "latency_ms": int(latency_ms),
+                          "outcome": outcome, "est_cost": est_cost(self.cfg, model, tokens_in, tokens_out), "request_id": request_id})
+
+    def flush(self, spark, table: str) -> int:
+        import pandas as pd
+        from core.reader import write_delta
+        if not self.rows:
+            return 0
+        return write_delta(spark, pd.DataFrame(self.rows, columns=LLM_CALLS_COLS), table, mode="append", schema=LLM_CALLS_DDL)
+
+
+@dataclass
+class PolicyResult:
+    parsed: object = None
+    ok: bool = False
+    error: str | None = None
+    attempts: int = 0
+    tiers: list = field(default_factory=list)
+
+
+def run_policy(feature: str, steps: list, build_messages, validate, cfg: dict, log: CallLog, client=None,
+               request_id: str | None = None, max_out: int | None = None, clock=time.perf_counter) -> PolicyResult:
+    """Walk `steps` = [(tier, with_error_feedback), ...] until one reply parses as JSON and `validate(parsed)` returns no errors.
+    build_messages(error_or_None) -> chat messages; validate(parsed) -> list of error strings (also raise ValueError for bad shape).
+    Every attempt is logged (outcome ok / invalid / error:<type>). A failed attempt's errors go into the next prompt when its step asks."""
+    res, last = PolicyResult(), None
+    for n, (tier_name, feedback) in enumerate(steps, 1):
+        tier = get_tier(cfg, tier_name)
+        msgs = build_messages(last if feedback else None)
+        t0 = clock()
+        try:
+            r = base.call_endpoint(tier.endpoint, msgs, max_tokens=max_out or tier.max_tokens_out, client=client,
+                                   reasoning_effort=tier.reasoning_effort)
+        except Exception as e:  # endpoint failure: logged, next step
+            last = f"endpoint error {type(e).__name__}"
+            log.add(feature, tier_name, tier.endpoint, n, 0, 0, (clock() - t0) * 1000, f"error:{type(e).__name__}", request_id)
+            res.attempts, res.error = n, last
+            res.tiers.append(tier_name)
+            continue
+        ms = (clock() - t0) * 1000
+        res.attempts = n
+        res.tiers.append(tier_name)
+        try:
+            parsed = parse_json(r.text)
+            errs = validate(parsed)
+        except ValueError as e:
+            parsed, errs = None, [str(e)]
+        if errs:
+            last = "; ".join(errs)
+            res.error = last
+            log.add(feature, tier_name, tier.endpoint, n, r.tokens_in, r.tokens_out, ms, "invalid", request_id)
+            continue
+        log.add(feature, tier_name, tier.endpoint, n, r.tokens_in, r.tokens_out, ms, "ok", request_id)
+        res.parsed, res.ok, res.error = parsed, True, None
+        return res
+    return res

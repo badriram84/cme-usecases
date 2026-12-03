@@ -1,0 +1,22 @@
+{
+ "deal_sheet": "8539e5bd142b697c",
+ "events": "6f5b4663410b2413",
+ "holds": "dceb1e8de8155135",
+ "kill_sheet": "54cd2c3f8099ff02",
+ "resale_snapshots": "8431d3c206e36b36",
+ "seats": "c712dd8c603bc99b",
+ "ticketer": {
+  "EVT-2001": "e218ca313493755e",
+  "EVT-2002": "9c8b5dafece89d77",
+  "EVT-2003": "19abcc17ec2cd14c",
+  "EVT-2004": "3f718880d5d1e177",
+  "EVT-2005": "d29ff4909e3033a2",
+  "EVT-2006": "42d4b4162444a323"
+ },
+ "pricing_truth": "fd1ab3a8ac7449a9",
+ "manifest_errors": "de3fe7cdfb409911",
+ "decoys": "f2ad4d1d894c08fc",
+ "guardrails": "f02cf13e82a03623",
+ "context": "5bff1bc55c0606e7",
+ "pricing_oracle": "5908a43f7a5baad3"
+}

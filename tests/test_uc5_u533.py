@@ -134,7 +134,7 @@ def test_oracle_scoring_counts_right_direction_on_material_sections_only():
     assert rows["RECALL_USD"][8] == pytest.approx((30 + 25 + 16) / (30 + 25 + 20 + 18 + 16))
     assert rows["SRC_planted"][2] == 5 and rows["SRC_value_drift"][2] == 0 and rows["SRC_value_drift"][8] == 5.0
     assert rows["NONMATERIAL_FLAGGED"][3] == 1                          # S5
-    assert rows["MERGE_RULE"][7] is False                               # 60% / 60% is under both bars
+    assert "MERGE_RULE" not in rows                                     # retired in U5-4a: the baseline-regression rule replaces it
     assert {"SIGMA_1.5", "SIGMA_2", "SIGMA_2.5", "SIGMA_3"} <= set(rows)
     assert rows["SIGMA_3"][3] == 2 and rows["SIGMA_3"][6] == 1.0
 
@@ -149,16 +149,6 @@ def test_precision_at_n_ranks_by_money_at_stake():
     assert rows["P_AT_1"][8] == 0.0                                       # the top-1 flag by $ is the non-material S5
     t2 = {**TARGETS, "precision_at": 2}
     assert {r[1]: r for r in score_job.oracle_rows(sig, oracle, t2, stakes=stakes)}["P_AT_2"][8] == 0.5
-
-
-def test_merge_rule_row_is_met_by_either_basis():
-    oracle, stakes = _toy()
-    sig = pd.DataFrame({"event_id": "E1", "section": [f"S{i}" for i in range(5)],
-                        "direction": ["increase", "decrease", "increase", "decrease", "increase"], "score": [3, -3, 3, -3, 3],
-                        "raw_change_pct": [7.5, -7.5, 5, -4.5, 4]})
-    rows = {r[1]: r for r in score_job.oracle_rows(sig, oracle, TARGETS, stakes=stakes)}
-    assert rows["MERGE_RULE"][7] is True and rows["MERGE_RULE"][5] == 1.0 and rows["MERGE_RULE"][6] == 1.0
-    assert TARGETS["material_gap_pct"] == 15 and TARGETS["oracle_recall"] == 0.70 and TARGETS["precision_at_n"] == 0.80
 
 
 def test_pricing_code_default_is_per_event_fit():

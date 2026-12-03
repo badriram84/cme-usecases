@@ -48,17 +48,6 @@ def _card_numbers(obj) -> list[float]:
     return extract_numbers(str(obj))
 
 
-def number_check(text: str, case_card: dict, allow=()) -> tuple[bool, list[float]]:
-    """(ok, unknown_numbers): every number in `text` must appear in the case card
-    (within rounding to cents) or in `allow`. 1,234.50 equals 1234.5."""
-    known = _card_numbers(case_card) + [float(a) for a in allow]
-    unknown = []
-    for n in extract_numbers(text):
-        if not any(abs(n - k) <= 0.005 + 1e-9 for k in known):
-            unknown.append(n)
-    return (not unknown), unknown
-
-
 def _content_text(content) -> str:
     """Chat content may be a string or a list of blocks (reasoning models)."""
     if isinstance(content, str):

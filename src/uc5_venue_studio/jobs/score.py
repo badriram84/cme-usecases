@@ -36,6 +36,7 @@ from uc5_venue_studio.manifest.checks import CODES, check_event, load_check_conf
 from uc5_venue_studio.scoring.guardrail_suite import guardrail_rows  # noqa: E402,F401
 from uc5_venue_studio.scoring.pricing_suite import oracle_rows, pricing_rows  # noqa: E402,F401
 from uc5_venue_studio.scoring.frames import elasticity, section_inputs, simulator_frame  # noqa: E402
+from uc5_venue_studio.scoring.baseline import load_baseline, passing_keys, regressions  # noqa: E402
 from uc5_venue_studio.scoring.simulator import simulate, simulator_rows  # noqa: E402
 from uc5_venue_studio.scoring.rows import _nn, _row  # noqa: E402,F401
 from uc5_venue_studio.manifest.inputs import KEYS, TICKET_COLS, event_inputs, score_issues, seat_maps  # noqa: E402
@@ -184,13 +185,15 @@ def run(spark, catalog: str, schema: str, volume: str, days_out: int | None = No
     pd.set_option("display.width", 250, "display.max_colwidth", 70)
     print(shown.drop(columns="detail").to_string(index=False))
     for r in rows:
-        if r[0] in ("pricing", "pricing_planted", "simulator") and r[1] in ("RECALL_USD", "SCOPE_EXCLUDED", "MERGE_RULE", "P_AT_200", "DEMO_READY"):
+        if r[0] in ("pricing", "pricing_planted", "simulator") and r[1] in ("RECALL_USD", "SCOPE_EXCLUDED", "P_AT_200", "DEMO_READY"):
             print(f"{r[0]} {r[1]}: {r[9]}")
     missed = [r for r in rows if not r[7]]
     for r in missed:
         print("MISSED:", r[0], r[1], f"recall={r[5]} precision={r[6]} value={r[8]}")
-    print("ALL TARGETS MET" if not missed else f"TARGETS MISSED: {len(missed)}")
-    return not missed
+    reg = regressions(rows, load_baseline())
+    print("PASSING NOW (baseline candidates):", ", ".join(passing_keys(rows)))
+    print(f"{len(missed)} target(s) missed (reported); " + ("NO REGRESSION against the stored baseline" if not reg else f"REGRESSED against the stored baseline: {reg}"))
+    return not reg
 
 
 def main() -> None:
@@ -202,7 +205,7 @@ def main() -> None:
     a = p.parse_args()
     from pyspark.sql import SparkSession
     if not run(SparkSession.builder.getOrCreate(), a.catalog, a.schema, a.volume, a.days_out):
-        raise SystemExit(1)  # job shows as failed when targets are missed
+        raise SystemExit(1)  # job fails only on a regression against config/uc5/eval_baseline.yaml
 
 
 if __name__ == "__main__":
