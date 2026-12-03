@@ -17,6 +17,7 @@ from uc5_venue_studio.db.migrate import run_lakebase  # noqa: E402
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--user", default=None, help="Postgres role (default: the job's run-as user)")
+    p.add_argument("--as-of-date", default=None, help="passed by the bundle job; not used here")
     a = p.parse_args()
     res = run_lakebase(profile=None, user=a.user or None)
     print(f"applied now: {res['applied'] or 'nothing (up to date)'}")

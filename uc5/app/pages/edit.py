@@ -6,18 +6,18 @@ import streamlit as st
 import ui
 from services import lakebase, llm as llm_service
 
-EXAMPLES = ["Kill section 105 row C seats 5 to 8, the camera goes there.",
-            "Hold section 105 row D seats 1-4 for the sponsor until Friday.",
-            "Release all sponsor holds.",
-            "Move section 105 row E seats 5-8 to price level 2.",
-            "Hold section 105 row B seats 1-4 for the sponsor."]
+EXAMPLES = ["Kill section 101 row C seats 5 to 8, the camera goes there.",
+            "Hold section 101 row D seats 5-8 for the sponsor until 2026-12-20.",
+            "Hold section 101 row C seats 1-4 for the sponsor.",
+            "Move section 101 row E seats 5-8 to price level 3.",
+            "Kill section 999 row A seats 1 to 4, stage."]
 
 st.header("Edit the manifest in plain English")
 ev = ui.pick_event()
 if ev:
     base = lakebase.latest_version(ev["event_id"])
     st.caption(f"Edits start from the latest version, v{base['version_no']}. Section and row names must exist in this event's configuration; "
-               f"the examples use section 105 and may need adjusting on other layouts.")
+               f"the examples are written for event EVT-2001 (section 101); other layouts have other section names.")
     cols = st.columns(len(EXAMPLES))
     for i, (c, e) in enumerate(zip(cols, EXAMPLES)):
         if c.button(f"Example {i + 1}", help=e, key=f"ex{i}"):

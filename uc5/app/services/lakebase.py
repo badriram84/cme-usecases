@@ -31,6 +31,8 @@ def conn():
     except Exception:  # noqa: BLE001
         pass
     c, lb = _connect()
+    c.cursor().execute(f"SET search_path TO {lb['schema']}")
+    c.commit()
     _state["conn"], _state["lb"] = c, lb
     return c
 

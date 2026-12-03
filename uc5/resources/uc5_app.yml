@@ -64,6 +64,7 @@ resources:
               - "databricks-sdk>=0.171.0"
               - "psycopg[binary]"
               - openai
+              - httpx
       tasks:
         - task_key: smoke
           environment_key: default
