@@ -36,6 +36,11 @@ def test_holdout_does_not_touch_truth(small):
     a, b = off.tables["payments"], on.tables["payments"]
     m = lambda d: d["remittance_invoice_id"].isin(truth_inv)
     assert _rows(a[m(a)]) == _rows(b[m(b)])
+    # line-level source rows (amendments, credit memos, makegoods, waivers) of every truth line are identical on and off
+    tl = set(tf["order_line_id"])
+    for t in ("io_amendment", "credit_memo", "makegoods", "fee_waiver"):
+        a, b = off.tables[t], on.tables[t]
+        assert _rows(a[a["order_line_id"].isin(tl)]) == _rows(b[b["order_line_id"].isin(tl)]), t
     orders = off.tables["orders"]
     asid = dict(zip(orders["ad_server_line_id"], orders["order_line_id"]))
     for t in ("delivery_1p", "verification_3p"):
@@ -51,4 +56,7 @@ def test_registry_conflict_and_invoice_siblings():
     assert not r.reserve("ORD-1001-01", "2027-01-01", "decoy")
     assert ("ORD-1001-02", "2027-01-01") in r                 # same invoice
     assert ("ORD-1001-02", "2027-02-01") not in r             # other month
+    r.sync(pd.DataFrame({"order_line_id": ["ORD-1005-01"], "invoice_period": ["2027-01-01"]}), "truth")
+    assert ("ORD-1005-01", "2027-03-01") in r                # same line, other month
+    assert ("ORD-1005-03", "2027-03-01") not in r             # other line of the order, other month
     assert invoice_of("ORD-1001-02", "2027-01-01") == ("ORD-1001", "2027-01-01")
