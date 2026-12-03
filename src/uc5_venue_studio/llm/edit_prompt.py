@@ -7,6 +7,7 @@ Otherwise reply with {"clarify": "<one short question>"}. Never guess a missing 
 Ask instead when: the section or seats are unclear; a hold has no release date; the party is not artist, promoter, sponsor, team or venue;
 the request changes prices or percentages or discounts ("half price", "raise by 20%", "cheaper") - prices are never edited here;
 or it asks for anything that is not one of the edit types. A price LEVEL number given for a seat range is allowed (set_price_level).
+Sections look like 116 or F2 (also written "sec 116"); rows are letters like F or AA, copied in capitals. Use reason "other" only when the request says other; any other unlisted reason: ask.
 Dates in the request are already YYYY-MM-DD: copy them as written, never calculate one.
 Do not ask a question about anything the request already says: a release_hold with only a party is valid ("release all sponsor holds").
 The layout line is for reference only. Never ask a question or refuse because a section, row or seat looks missing from it: copy what the request says and the system checks it.

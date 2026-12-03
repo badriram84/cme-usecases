@@ -3,12 +3,12 @@
 tiers:
   small:
     endpoint: databricks-gpt-oss-20b
-    max_tokens_in: 2000
+    max_tokens_in: 2300
     max_tokens_out: 1200
     reasoning_effort: low
   mid:
     endpoint: databricks-gpt-oss-120b
-    max_tokens_in: 2000
+    max_tokens_in: 2300
     max_tokens_out: 1600
     reasoning_effort: low
 retry:

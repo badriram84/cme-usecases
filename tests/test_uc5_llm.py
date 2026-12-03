@@ -126,19 +126,6 @@ def test_manifest_conflict_is_blocked_with_the_check_code_and_not_retried(state)
     assert p.status == "blocked" and "M1" in p.codes and len(seen) == 1 and len(store.versions(state.event_id)) == 1
 
 
-def test_explain_passes_number_check_or_falls_back():
-    sig = {"section": "212", "direction": "decrease", "raw_change_pct": -13.4, "change_pct": -10.0, "reason_codes": "PACE_BEHIND,GUARDRAIL_CAPPED",
-           "pace_ratio": 0.62, "resale_ratio": 0.91, "current_face": 118.0, "recommended_face": 106.2}
-    card = build_card(sig, {"dow": "Tue", "team_form": 0.43}, 14, 10)
-    assert llm.number_check(deterministic_explanation(card), card)[0]
-    ok_text = "Section 212 sells slower than comparable sections, so the price goes from $118.00 to $106.20. A person approves it."
-    out = explain(card, CFG, log := llm.CallLog(CFG), client=_client(ok_text)[0])
-    assert out["source"] == "llm" and out["text"] == ok_text and log.rows[0]["outcome"] == "ok"
-    out = explain(card, CFG, log := llm.CallLog(CFG), client=_client("Drop it to $99.99 right away.")[0])
-    assert out["source"] == "fallback" and out["unknown_numbers"] == [99.99] and llm.number_check(out["text"], card)[0]
-    assert log.rows[0]["outcome"] == "fallback:number_check"
-
-
 GOLD = suite.load_golden()
 
 
@@ -181,10 +168,10 @@ def test_eval_rows_apply_the_gates():
 
 def test_explain_rows_and_usage_summary():
     rows = {r[1]: r for r in suite.explain_rows([{"source": "llm", "passed": True}] * 46 + [{"source": "fallback", "passed": True}] * 4)}
-    assert rows["NUMBER_CHECK_PASS"][7] and rows["FALLBACK_RATE"][7] and rows["FALLBACK_RATE"][8] == pytest.approx(0.08)
+    assert rows["RENDER_CHECK_PASS"][7] and rows["FALLBACK_RATE"][7] and rows["FALLBACK_RATE"][8] == pytest.approx(0.08)
     assert not {r[1]: r for r in suite.explain_rows([{"source": "fallback", "passed": True}] * 6 + [{"source": "llm", "passed": True}] * 44)}["FALLBACK_RATE"][7]
-    log = [{"feature": "edits", "tier": "small", "tokens_in": 1000, "tokens_out": 100, "est_cost": None, "request_id": "a"},
-           {"feature": "edits", "tier": "mid", "tokens_in": 1100, "tokens_out": 120, "est_cost": None, "request_id": "a"}]
+    log = [{"feature": "edits", "tier": "small", "tokens_in": 1000, "tokens_out": 100, "est_cost": None, "request_id": "a", "latency_ms": 900},
+           {"feature": "edits", "tier": "mid", "tokens_in": 1100, "tokens_out": 120, "est_cost": None, "request_id": "a", "latency_ms": 900}]
     u = suite.usage_summary(log, {"edits": {"in": 2000, "out": None}})[0]
     assert (u["requests"], u["attempts_per_request"], u["small"], u["mid"], u["tokens_in"], u["est_cost"]) == (1, 2.0, 1, 1, 2100, None)
 
@@ -237,7 +224,8 @@ def test_provenance_accepts_values_from_the_text_and_resolvers():
     from uc5_venue_studio.llm.resolvers import provenance_resolvers
     r = provenance_resolvers()
     ok = [{"op": "kill_range", "section": "202", "row": "Q", "seat_from": 12, "seat_to": 15, "reason": "other", "status": "pending"}]
-    assert llm.check_provenance(ok, "Put a tentative kill on 202 Q 12-15 because of a broken seat frame.", r) == []
+    assert llm.check_provenance(ok, "Put a tentative kill on 202 Q 12-15 because of a broken seat frame (other).", r) == []
+    assert llm.check_provenance(ok, "Put a tentative kill on 202 Q 12-15 because of a broken seat frame.", r)      # an unknown reason is asked about, never guessed as other
     ok2 = [{"op": "hold_range", "party": "team", "section": "110", "row": "D", "seat_from": 1, "seat_to": 4, "release_date": "2026-12-04"}]
     assert llm.check_provenance(ok2, "Hold 110 row D first four seats for the team until 2026-12-04", r) == []
     bad = [{"op": "kill_range", "section": "999", "row": "Q", "seat_from": 12, "seat_to": 15, "reason": "camera"}]
@@ -267,20 +255,6 @@ def test_question_about_an_incomplete_request_is_final_and_not_escalated(state):
     client, seen = _client('{"clarify": "Which date?"}')
     p = propose_edits(store, vid, "Hold section 105 row C seats 1-4 for the sponsor.", today=TODAY, llm_cfg=CFG, log=llm.CallLog(CFG), client=client)
     assert p.status == "clarify" and not p.escalated and len(seen) == 1
-
-
-def test_banned_phrases_fall_back_to_the_template():
-    from uc5_venue_studio.llm.explain import banned_hits, deterministic_explanation
-    assert banned_hits("This is final and guaranteed.") == ["final", "guaranteed"]
-    assert banned_hits("The move is capped, but within limits.") == ["capped+within limits"]
-    assert banned_hits("A person still has to approve it.") == []
-    sig = {"section": "212", "direction": "decrease", "raw_change_pct": -13.4, "change_pct": -10.0, "reason_codes": "PACE_BEHIND,GUARDRAIL_CAPPED",
-           "pace_ratio": 0.62, "resale_ratio": 0.91, "current_face": 118.0, "recommended_face": 106.2}
-    card = build_card(sig, None, 14, 10)
-    assert banned_hits(deterministic_explanation(card)) == []
-    client, _ = _client("The price of $106.20 is final; a person has approved it, down 10% from $118.")
-    out = explain(card, CFG, llm.CallLog(CFG), client=client)
-    assert out["source"] == "fallback" and out["banned"] == ["final", "approved"]
 
 
 def test_card_reason_codes_hold_on_the_cards_own_numbers():
@@ -322,3 +296,15 @@ def test_rate_limit_is_retried_with_backoff_and_other_errors_are_not():
     assert with_backoff(flaky, sleep=sleeps.append, jitter=lambda: 0) == "ok" and sleeps == [2.0, 4.0]
     with pytest.raises(ValueError):
         with_backoff(lambda: (_ for _ in ()).throw(ValueError("bad")), sleep=sleeps.append)
+
+
+def test_holdout_v2_is_well_formed_and_its_answer_key_is_valid_on_the_manifest(state):
+    from uc5_venue_studio.llm.edits import dry_run
+    from uc5_venue_studio.manifest.ops import validate_ops
+    g2 = suite.load_golden(suite.HOLDOUT_V2)
+    assert [sum(g["group"] == k for g in g2) for k in ("valid", "ambiguous", "conflict")] == [20, 6, 4]
+    assert all(g.get("refusal_reason") for g in g2 if g["group"] == "ambiguous") and all(g.get("expected_code") for g in g2 if g["group"] == "conflict")
+    s, vid = _store(state)
+    for g in g2:
+        if g["group"] == "valid":
+            assert not validate_ops(g["expected"]) and not dry_run(s, vid, g["expected"]).rejected, g["id"]     # the key itself is clean against the engine

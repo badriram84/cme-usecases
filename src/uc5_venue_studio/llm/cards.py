@@ -37,7 +37,16 @@ def build_card_ex(sig: dict, ctx: dict | None, days_out: int, max_step_pct: floa
         "guardrails": {"max_step_pct": max_step_pct, "fired": [c for c in codes if c in ("GUARDRAIL_CAPPED", "JURISDICTION_CAP")],
                        "capped": capped, "uncapped_change_pct": round(float(sig["raw_change_pct"]), 1)},
     }
+    card.update(derived_fields(card))
     return card, dropped
+
+
+def derived_fields(card: dict) -> dict:
+    """Numbers the explainer may name, computed here so the model never does the arithmetic."""
+    g, p, r = card["guardrails"], card.get("pace_vs_comparables"), card.get("resale_vs_peers")
+    return {"change_amount": round(card["recommended_price"] - card["current_price"], 2), "uncapped_change_pct": g["uncapped_change_pct"],
+            "cap_limit_pct": g["max_step_pct"], "capped": g["capped"],
+            "resale_vs_peers_pct": None if r is None else r["difference_pct"], "pace_vs_comps_pct": None if p is None else p["difference_pct"]}
 
 
 def build_card(sig: dict, ctx: dict | None, days_out: int, max_step_pct: float) -> dict:

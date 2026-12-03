@@ -1,4 +1,4 @@
-"""uc5_llm_demo: one live end-to-end run on one Lakebase event: 3 plain-English edits -> preview diffs -> apply -> new manifest versions
+"""uc5_llm_demo: one live end-to-end run on every Lakebase event: 3 plain-English edits -> preview diffs -> apply -> new manifest versions
 (each edit builds on the version the last one saved), then "why this price" for 3 sections. Real endpoints, real Lakebase."""
 import argparse
 import json
@@ -13,7 +13,8 @@ sys.path.insert(0, str(SRC))
 from core import llm  # noqa: E402
 from uc5_venue_studio.db import migrate  # noqa: E402
 from uc5_venue_studio.jobs.llm_eval import explain_inputs  # noqa: E402
-from uc5_venue_studio.llm.edits import propose_edits  # noqa: E402
+from uc5_venue_studio.llm.edits import propose_edits, summarize_diff  # noqa: E402
+from uc5_venue_studio.manifest.integrity import seat_reference_violations  # noqa: E402
 from uc5_venue_studio.llm.explain import explain  # noqa: E402
 from uc5_venue_studio.manifest.store import PgStore  # noqa: E402
 
@@ -32,56 +33,59 @@ def free_rows(st, n: int, a: int = 5, b: int = 8):
     return out
 
 
+def demo_event(store, eid, base, today, cfg, log, cards, days_out):
+    """One event: 3 plain-English edits (each builds on the version the last one saved), G40, then "why this price" for up to 3 sections."""
+    st = store.get(base["version_id"]).state
+    print(f"\n===== {eid} on {st.event_date}; starting from version {base['version_no']} (id {base['version_id']}); today {today}")
+    (s1, r1), (s2, r2), (s3, r3) = free_rows(st, 3)
+    reqs = [f"Kill section {s1} row {r1} seats 5 to 8, the camera goes there.",
+            f"Hold section {s2} row {r2} seats 5-8 for the sponsor until Friday.",
+            f"Release all sponsor holds and move section {s3} row {r3} seats 5-8 to price level 2.",
+            "Hold section 105 row C seats 1-4 for the sponsor."]      # G40: no release date, so it must ask for one
+    cur = base["version_id"]
+    for k, text in enumerate(reqs, 1):
+        p = propose_edits(store, cur, text, today=today, llm_cfg=cfg, log=log, request_id=f"{eid}:demo{k}")
+        print(f"\nREQUEST {k}: {text}\n  status={p.status} attempts={p.attempts} tiers={p.tiers} prompt~{p.tokens_in_prompt} tokens")
+        print("  EDITS", json.dumps(p.edits))
+        print("  PREVIEW", json.dumps(p.diff_summary), "| warnings", len(p.warnings), "|", p.question or p.reason or "")
+        if p.status != "preview":
+            continue
+        done = propose_edits(store, cur, text, today=today, llm_cfg=cfg, log=log, confirm=True, created_by="llm_demo", request_id=f"{eid}:demo{k}c")
+        if done.status == "applied":
+            print(f"  APPLIED -> version id {done.version.version_id} (no {done.version.version_no}), parent {done.version.parent_version_id}, status {done.version.status}")
+            cur = done.version.version_id
+    print("Versions in Lakebase for", eid, [(v["version_no"], v["status"], v["created_by"]) for v in store.versions(eid)])
+    if cur != base["version_id"]:
+        print("DIFF first -> last:", json.dumps(summarize_diff(store.diff(base["version_id"], cur))))
+    for e2, sec, card in [c for c in cards if c[0] == eid][:3]:
+        out = explain(card, cfg, log, request_id=f"{eid}:{sec}")
+        print(f"\nWHY {eid} {sec} [{out['source']}{'' if not out['reason'] else ': ' + out['reason']}] days_out {days_out}\nMODEL {out.get('template')}\nSHOWN {out['text']}")
+
+
 def run(spark, catalog, schema, user, days_out, endpoints, today: date):
     fq = f"{catalog}.{schema}"
     cfg = llm.load_llm_config(endpoints=endpoints)
     log = llm.CallLog(cfg)
     lb = migrate.lakebase_config()
     deals = {r["event_id"]: int(r["deal_capacity"]) for r in spark.sql(f"SELECT event_id, deal_capacity FROM {fq}.silver_deal_sheet").collect()}
+    cards = explain_inputs(spark, fq, days_out, 100000)      # every section with a recommendation, most money at stake first
     conn = migrate.connect_lakebase(lb, profile=None, user=user or None)
+    done = []
     try:
         store = PgStore(conn, lb["schema"], deal_capacity=deals)
-        ev = spark.sql(f"SELECT event_id FROM {fq}.silver_events ORDER BY event_date, event_id").toPandas()["event_id"].tolist()
-        vs = [(e, store.versions(e)) for e in ev]
-        for eid, vers in [(e, v) for e, v in vs if v]:
-            base = vers[-1]
+        events = [e for e in spark.sql(f"SELECT event_id FROM {fq}.silver_events ORDER BY event_date, event_id").toPandas()["event_id"].tolist() if store.versions(e)]
+        gaps = seat_reference_violations(store, events)
+        print(f"events with Lakebase versions: {events}; seat reference violations: {gaps}")
+        for eid in events:
             try:
-                st = store.get(base["version_id"]).state
-                break
-            except KeyError as ex:      # a version built from an older seat map: skip it, say so
+                demo_event(store, eid, store.versions(eid)[-1], today, cfg, log, cards, days_out)
+                done.append(eid)
+            except Exception as ex:      # one event's problem must not hide the others
                 conn.rollback()
-                print(f"skipping {eid}: version {base['version_id']} does not match the seat map ({ex})")
-        else:
-            raise SystemExit("no usable manifest version in Lakebase; run uc5_build_manifest first")
-        print(f"event {eid} on {st.event_date}; starting from version {base['version_no']} (id {base['version_id']}); today {today}")
-        (s1, r1), (s2, r2), (s3, r3) = free_rows(st, 3)
-        friday = "Friday"
-        reqs = [f"Kill section {s1} row {r1} seats 5 to 8, the camera goes there.",
-                f"Hold section {s2} row {r2} seats 5-8 for the sponsor until {friday}.",
-                f"Release all sponsor holds and move section {s3} row {r3} seats 5-8 to price level 2."]
-        reqs.append("Hold section 105 row C seats 1-4 for the sponsor.")      # G40: no release date, so it must ask for one
-        cur = base["version_id"]
-        for k, text in enumerate(reqs, 1):
-            p = propose_edits(store, cur, text, today=today, llm_cfg=cfg, log=log, request_id=f"demo{k}")
-            print(f"\nREQUEST {k}: {text}\n  status={p.status} attempts={p.attempts} tiers={p.tiers} prompt~{p.tokens_in_prompt} tokens")
-            print("  EDITS", json.dumps(p.edits))
-            print("  PREVIEW", json.dumps(p.diff_summary), "| warnings", len(p.warnings), "|", p.question or p.reason or "")
-            if p.status != "preview":
-                continue
-            done = propose_edits(store, cur, text, today=today, llm_cfg=cfg, log=log, confirm=True, created_by="llm_demo", request_id=f"demo{k}c")
-            if done.status == "applied":
-                print(f"  APPLIED -> version id {done.version.version_id} (no {done.version.version_no}), parent {done.version.parent_version_id}, status {done.version.status}")
-                cur = done.version.version_id
-        print("\nVersions in Lakebase for", eid)
-        for v in store.versions(eid):
-            print("  ", v)
-        if cur != base["version_id"]:
-            print("DIFF first -> last:", json.dumps(__import__("uc5_venue_studio.llm.edits", fromlist=["x"]).summarize_diff(store.diff(base["version_id"], cur))))
+                print(f"EVENT {eid} FAILED: {type(ex).__name__}: {ex}")
     finally:
         conn.close()
-    for eid2, sec, card in explain_inputs(spark, fq, days_out, 50)[:3]:
-        out = explain(card, cfg, log, request_id=f"{eid2}:{sec}")
-        print(f"\nWHY {eid2} {sec} [{out['source']}]\nCARD {json.dumps(card)}\nTEXT {out['text']}")
+    print(f"\nDEMO events completed: {done} of {events}")
     log.flush(spark, ROOT / "sql" / "uc5" / "llm" / "10_write_llm_calls.sql", {"catalog": catalog, "schema": schema})
 
 
