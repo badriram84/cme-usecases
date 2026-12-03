@@ -13,7 +13,9 @@ tiers:
     reasoning_effort: low
 retry:
   json_attempts_per_tier: 1      # a parse or validation failure moves to the next step of the feature's policy
-# USD per 1M tokens, per endpoint. null = unknown: est_cost is then null. Rates are never guessed; fill them from the workspace pricing page.
+# Rates are DBU per 1M tokens, per endpoint, from the Databricks model-serving pricing page (checked 3 Dec 2026).
+# est_cost (USD) = DBU x dbu_usd. null rate = unknown: est_cost is then null. Rates are never guessed.
 llm_rates:
-  databricks-gpt-oss-20b: {in: null, out: null}
-  databricks-gpt-oss-120b: {in: null, out: null}
+  databricks-gpt-oss-20b: {in: 1.000, out: 4.286}
+  databricks-gpt-oss-120b: {in: 2.143, out: 8.571}
+dbu_usd: 0.07   # illustrative list rate, replace with the client's contract rate

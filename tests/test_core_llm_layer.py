@@ -31,9 +31,14 @@ def test_tiers_from_config_and_endpoint_override():
 
 def test_est_cost_is_null_without_rates_and_computed_with_them():
     cfg = llm.load_llm_config()
+    cfg["llm_rates"]["databricks-gpt-oss-20b"] = {"in": None, "out": None}
     assert llm.est_cost(cfg, "databricks-gpt-oss-20b", 1000, 100) is None
     cfg["llm_rates"]["databricks-gpt-oss-20b"] = {"in": 0.5, "out": 2.0}
-    assert llm.est_cost(cfg, "databricks-gpt-oss-20b", 1_000_000, 500_000) == 1.5
+    cfg["dbu_usd"] = 0.1
+    assert llm.est_dbu(cfg, "databricks-gpt-oss-20b", 1_000_000, 500_000) == 1.5
+    assert llm.est_cost(cfg, "databricks-gpt-oss-20b", 1_000_000, 500_000) == 0.15
+    del cfg["dbu_usd"]
+    assert llm.est_cost(cfg, "databricks-gpt-oss-20b", 1_000_000, 500_000) is None
 
 
 CARD = {"current": 118.0, "recommended": 112.1, "change_pct": -5.0, "days_out": 14, "pace": 0.62}
@@ -76,7 +81,7 @@ def test_policy_first_attempt_ok():
     assert res.ok and res.attempts == 1 and res.tiers == ["small"]
     r = log.rows[0]
     assert (r["feature"], r["tier"], r["attempt"], r["tokens_in"], r["tokens_out"], r["outcome"], r["request_id"]) == ("edits", "small", 1, 100, 20, "ok", "r1")
-    assert r["est_cost"] is None and r["latency_ms"] >= 0
+    assert r["est_cost"] is not None and r["est_cost"] > 0 and r["latency_ms"] >= 0
 
 
 def test_policy_escalates_small_then_small_with_error_then_mid():

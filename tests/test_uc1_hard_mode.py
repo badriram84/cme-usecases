@@ -31,9 +31,11 @@ def test_default_is_clean_and_has_no_noise_truth(clean):
 def test_hard_adds_edge_band_gaps_only_on_top_of_clean(clean, hard):
     c, h = clean.truth.to_frame(), hard.truth.to_frame()
     assert hard.stats["edge_l3_planted"] > 0 and hard.stats["edge_noise_lines"] > 0
-    # planted rows only: hard adds the edge-band L3 gaps and the double-gap lines on top of clean (noise rows can differ: hard decoys use some lines)
-    planted = lambda f: int((f["source"] == "planted").sum())  # noqa: E731
-    assert planted(h) >= planted(c) + hard.stats["edge_l3_planted"] + hard.stats["double_gap_l1_l11"]
+    # Exact count over the codes the generator controls. Each double-gap line adds TWO truth rows (L1 and L11). The payment codes are left
+    # out on purpose: the underpaid count is drawn (3-5) from the shared rng stream, whose state differs once hard mode adds its own draws
+    # (reason logged for U1-4a: clean 4 vs hard 3 underpaid at small scale; it is not a missing plant).
+    planted = lambda f: int(((f["source"] == "planted") & ~f["gap_code"].isin(["overpaid", "underpaid"])).sum())  # noqa: E731
+    assert planted(h) == planted(c) + hard.stats["edge_l3_planted"] + 2 * hard.stats["double_gap_l1_l11"]
     edge = h[h["description"].str.contains("edge band")]
     assert len(edge) == hard.stats["edge_l3_planted"] and set(edge["gap_code"]) == {"L3"}
 

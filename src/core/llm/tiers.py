@@ -1,4 +1,4 @@
-"""Tier registry from config/llm.yaml: endpoint, token limits and reasoning effort per tier; est_cost from llm_rates."""
+"""Tier registry from config/llm.yaml: endpoint, token limits and reasoning effort per tier; est_dbu / est_cost from llm_rates and dbu_usd."""
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,9 +30,17 @@ def get_tier(cfg: dict, name: str) -> Tier:
     return Tier(name, t["endpoint"], int(t["max_tokens_in"]), int(t["max_tokens_out"]), t.get("reasoning_effort"))
 
 
-def est_cost(cfg: dict, endpoint: str, tokens_in: int, tokens_out: int):
-    """USD from llm_rates (per 1M tokens), or None when the endpoint's rates are not filled in."""
+def est_dbu(cfg: dict, endpoint: str, tokens_in: int, tokens_out: int):
+    """DBU from llm_rates (DBU per 1M tokens), or None when the endpoint's rates are not filled in."""
     r = (cfg.get("llm_rates") or {}).get(endpoint) or {}
     if r.get("in") is None or r.get("out") is None:
         return None
-    return round((tokens_in * float(r["in"]) + tokens_out * float(r["out"])) / 1e6, 6)
+    return (tokens_in * float(r["in"]) + tokens_out * float(r["out"])) / 1e6
+
+
+def est_cost(cfg: dict, endpoint: str, tokens_in: int, tokens_out: int):
+    """USD = DBU x dbu_usd, or None when the rates or dbu_usd are not filled in."""
+    d = est_dbu(cfg, endpoint, tokens_in, tokens_out)
+    if d is None or cfg.get("dbu_usd") is None:
+        return None
+    return round(d * float(cfg["dbu_usd"]), 6)
