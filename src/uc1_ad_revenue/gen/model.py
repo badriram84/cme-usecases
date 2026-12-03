@@ -112,8 +112,8 @@ def build_dataset(cfg: dict) -> Dataset:
     finish_deferred(lms, truth)                  # day-level truth needs the per-day delivery just written
     as_run, linear_mg = _as_run_frame(stream(cfg, "as_run"), lms)
     inv, inv_meta = _invoice_frame(cfg, stream(cfg, "invoices"), lms)
-    blocked = invoice_ids(pd.DataFrame(dec["decoys"], columns=DECOY_COLUMNS))     # decoy invoices never carry a payment plant
-    pay = _payment_frame(cfg, stream(cfg, "payments"), inv, inv_meta, truth, blocked)
+    reg = lms[0]["reg"]                      # decoy invoices (claimed with invoice=True) never carry a payment plant
+    pay = _payment_frame(cfg, stream(cfg, "payments"), inv, inv_meta, truth, reg)
     mgs = _makegoods_frame(lms, linear_mg, dec["mg"])
     tables = {"orders": orders, "delivery_1p": d1, "verification_3p": d3, "as_run": as_run,
               "invoices": inv, "payments": pay, "makegoods": mgs,
@@ -124,11 +124,8 @@ def build_dataset(cfg: dict) -> Dataset:
         apply_blind_tables(cfg, tables, dec, lms)
         if cfg["hard"].get("holdout", {}).get("enabled"):
             from uc1_ad_revenue.gen.decoys_holdout import plant_holdout   # written blind (U1-4a.1); off unless the holdout switch is on
-            reg = Reservations()                    # truth (planted, noise, payment codes) and every decoy so far
-            reg.sync(truth.to_frame(), "truth")
-            reg.sync(pd.DataFrame(dec["decoys"], columns=DECOY_COLUMNS), "decoy")
-            taken = reg
-            dec["decoys"] = list(dec["decoys"]) + plant_holdout(cfg, lms, tables, taken)
+            reg.sync(truth.to_frame(), "truth")     # truth lines and invoices are blocked as a whole; decoys already claimed their invoices
+            dec["decoys"] = list(dec["decoys"]) + plant_holdout(cfg, lms, tables, reg)
 
     tf = truth.to_frame()
     tf_noise = tf[tf["source"] == "noise"]

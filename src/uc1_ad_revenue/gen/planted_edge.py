@@ -2,12 +2,14 @@
 (hard.edge: shortfall percent for L1, rate cut percent for L11), set before any run. Truth uses the same gap definitions as planted.py."""
 from __future__ import annotations
 
+from uc1_ad_revenue.gen.reservations import claim, free  # noqa: F401
+
 from uc1_ad_revenue.gen.common import _fmt, _net, _plain, _reprice
 from uc1_ad_revenue.gen.planted_hard import hard_plant
 
 
 def _pool(lms, rng, guaranteed=False):
-    pool = [lm for lm in lms if _plain(lm) and not lm["used"] and lm["line"]["channel"] != "linear"
+    pool = [lm for lm in lms if _plain(lm) and lm["line"]["channel"] != "linear"
             and lm["line"]["billing_basis"] != "currency" and lm["d3"] and lm["d1"]
             and (not guaranteed or lm["line"]["guarantee_type"] == "guaranteed")]
     return [pool[int(i)] for i in rng.permutation(len(pool))]
@@ -33,7 +35,7 @@ def edge_l1(cfg, rng, lms, truth, n):
         truth.add("L1", {"order_line_id": l["order_line_id"], "invoice_period": lm["ms"].isoformat()},
                   round(_net(lm["booked"] - bu, l["gross_rate"], l["rate_type"], l["comm"]), 2),
                   f"Edge: guaranteed line {100 * f:.1f}% short of booked in {_fmt(lm['ms'])}; no makegood")
-        lm["used"] = True
+        claim(lm, "planted_edge")
         done += 1
     return {"edge_l1": done}
 
@@ -55,6 +57,6 @@ def edge_l11(cfg, rng, lms, truth, n):
         gap = round(lm["billable_amount"] - lm["billed_amount"], 2)
         truth.add("L11", {"order_line_id": l["order_line_id"], "invoice_period": lm["ms"].isoformat()}, gap,
                   f"Edge: invoice rate {rate} is {100 * c:.2f}% under contract in {_fmt(lm['ms'])}")
-        lm["used"] = True
+        claim(lm, "planted_edge")
         done += 1
     return {"edge_l11": done}

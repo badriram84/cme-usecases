@@ -20,11 +20,26 @@ FLOORS = {"hard": {"recall": 0.85, "precision": 0.80, "amount_recall": 0.90, "de
           "clean": {"recall": 1.0, "precision": 1.0}}
 
 
+PAYMENT_CODES = ("overpaid", "underpaid")
+MK = "_mk"      # the match key: invoice_id for payment codes, line + month for every other code
+
+
 def _n(df):
     out = df.copy()
     out["order_line_id"] = out["order_line_id"].astype(str)
     out["invoice_period"] = out["invoice_period"].astype(str).str[:10]      # a date or timestamp text -> YYYY-MM-DD
+    if "gap_code" in out.columns:
+        out[MK] = match_key(out)
     return out
+
+
+def match_key(df) -> pd.Series:
+    """Payment findings are keyed by invoice_id in both truth and engine; other codes by order line + invoice month. A payment row with no
+    invoice_id (frames from before the key existed) falls back to its line + month."""
+    inv = df["invoice_id"] if "invoice_id" in df.columns else pd.Series(None, index=df.index, dtype=object)
+    by_line = df["order_line_id"].astype(str) + "|" + df["invoice_period"].astype(str).str[:10]
+    pay = df["gap_code"].isin(PAYMENT_CODES) & inv.notna()
+    return by_line.where(~pay, "INV|" + inv.astype(str))
 
 
 def _row(suite, segment, code, source, planted, found, tp, ap=0.0, af=0.0):
@@ -42,7 +57,8 @@ def _keys(df, code_col=None):
 def score_all(findings, truth, decoys, ledger) -> list[dict]:
     """findings: order_line_id, invoice_period, gap_code, gap_amt, confidence. truth: + expected_gap_amt, source.
     decoys: order_line_id, invoice_period, looks_like_code. ledger: order_line_id, invoice_period, billable_amt."""
-    f = _n(findings.dropna(subset=["order_line_id"]).drop_duplicates(KEYS + ["gap_code"]))
+    f = _n(findings.dropna(subset=["order_line_id"]))
+    f = f.drop_duplicates([MK, "gap_code"])
     t = _n(truth)
     t["source"] = t["source"].fillna("planted")
     d_all = _n(decoys)
@@ -50,13 +66,14 @@ def score_all(findings, truth, decoys, ledger) -> list[dict]:
     hold = d_all["holdout"].fillna(False).astype(bool) if "holdout" in d_all.columns else pd.Series(False, index=d_all.index)
     d, d_hold = d_all[~hold].copy(), d_all[hold].copy()
     planted, noise_t = t[t["source"] == "planted"], t[t["source"] == "noise"]
-    f["_k"] = [tuple(map(str, r)) for r in f[KEYS + ["gap_code"]].values]
+    f["_k"] = [tuple(map(str, r)) for r in f[KEYS + ["gap_code"]].values]      # line-month + code: decoys and noise are line-level
     all_k = set(f["_k"])
     is_decoy = f["_k"].isin(_keys(d_all, "looks_like_code"))
+    f["_tk"] = [(a, b) for a, b in zip(f[MK], f["gap_code"])]                  # truth match key + code
     f_plant = f[~is_decoy]                        # findings scored against all truth (planted + noise source)
 
     rows = []
-    per_code, overall = score(f_plant, t, keys=KEYS, code_col="gap_code", truth_code_col="gap_code",
+    per_code, overall = score(f_plant, t, keys=[MK], code_col="gap_code", truth_code_col="gap_code",
                               amount_col="gap_amt", truth_amount_col="expected_gap_amt")
     for r in [*per_code.to_dict("records"), overall]:
         rows.append(_row("gaps", None, r["code"], "all", r["planted"], r["found"], r["matched"],
@@ -64,7 +81,7 @@ def score_all(findings, truth, decoys, ledger) -> list[dict]:
     for src, seg in (("planted", planted), ("noise", noise_t)):      # the two segments: recall only (precision is in 'all')
         for code in sorted(set(seg["gap_code"])) + (["ALL"] if len(seg) else []):
             st = seg if code == "ALL" else seg[seg["gap_code"] == code]
-            hit = f_plant[f_plant["_k"].isin(_keys(st, "gap_code"))]
+            hit = f_plant[f_plant["_tk"].isin(set(zip(st[MK], st["gap_code"])))]
             if code != "ALL":
                 hit = hit[hit["gap_code"] == code]
             r = _row("gaps", None, code, src, len(st), len(hit), len(hit),
@@ -77,8 +94,8 @@ def score_all(findings, truth, decoys, ledger) -> list[dict]:
     pt = t.merge(bill, on=KEYS, how="left")
     billable = pd.to_numeric(pt["billable_amt"])
     pt["pct"] = pd.to_numeric(pt["expected_gap_amt"]) * 100 / billable.where(billable > 0)
-    hit_k = _keys(f_plant, "gap_code")
-    pt["hit"] = [tuple(map(str, r)) in hit_k for r in pt[KEYS + ["gap_code"]].values]
+    hit_k = set(f_plant["_tk"])
+    pt["hit"] = [(a, b) in hit_k for a, b in zip(pt[MK], pt["gap_code"])]
     amt = pd.to_numeric(pt["expected_gap_amt"])
     for name, lo, hi in SIZE_BANDS:
         m = (pt["pct"] >= lo) & (pt["pct"] < hi)
@@ -109,17 +126,18 @@ def score_all(findings, truth, decoys, ledger) -> list[dict]:
 
     # noise: findings on lines with no truth gap (planted or noise) and no decoy
     truth_lines = _keys(t) | _keys(d_all)
-    nz = f[[tuple(map(str, r)) not in truth_lines for r in f[KEYS].values]]
+    t_tk = set(zip(t[MK], t["gap_code"]))
+    nz = f[[tuple(map(str, r)) not in truth_lines and tk not in t_tk for r, tk in zip(f[KEYS].values, f["_tk"])]]
     rows.append(_row("noise", None, "ALL", None, 0, len(nz), 0, 0, pd.to_numeric(nz["gap_amt"]).sum()))
     for code, g in nz.groupby("gap_code"):
         rows.append(_row("noise", None, code, None, 0, len(g), 0, 0, pd.to_numeric(g["gap_amt"]).sum()))
 
     # confidence: precision by band over findings scored against planted gaps
-    tpk = _keys(t, "gap_code")
+    tpk = set(zip(t[MK], t["gap_code"]))
     conf = pd.to_numeric(f_plant["confidence"], errors="coerce")
     for name, lo, hi in CONF_BANDS:
         g = f_plant[(conf >= lo) & (conf < hi)]
-        rows.append(_row("confidence", name, "ALL", None, 0, len(g), sum(k in tpk for k in g["_k"])))
+        rows.append(_row("confidence", name, "ALL", None, 0, len(g), sum(k in tpk for k in g["_tk"])))
     return rows
 
 
@@ -139,8 +157,8 @@ def floors_met(rows, mode: str) -> bool:
 
 def amount_diffs(findings, truth, top: int = 5):
     """Finding amount minus truth amount on matched (line-month, code) pairs, planted + noise truth. Returns (per_code, biggest)."""
-    f = _n(findings.dropna(subset=["order_line_id"]).drop_duplicates(KEYS + ["gap_code"]))
-    m = _n(truth).merge(f, on=KEYS + ["gap_code"], how="inner")
+    f = _n(findings.dropna(subset=["order_line_id"])).drop_duplicates([MK, "gap_code"])
+    m = _n(truth).merge(f[[MK, "gap_code", "gap_amt"]], on=[MK, "gap_code"], how="inner")
     m["diff"] = pd.to_numeric(m["gap_amt"]) - pd.to_numeric(m["expected_gap_amt"])
     m["abs_diff"] = m["diff"].abs()
     per = (m.groupby("gap_code").agg(n=("diff", "size"), truth_usd=("expected_gap_amt", "sum"), found_usd=("gap_amt", "sum"),

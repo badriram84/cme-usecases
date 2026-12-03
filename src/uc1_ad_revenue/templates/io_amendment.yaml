@@ -2,6 +2,6 @@ name: io_amendment
 columns:
   - {name: order_line_id, type: string, required: true, description: Order line the amendment changes, example: ORD-1001-01}
   - {name: effective_date, type: date, required: true, description: "Date the new term takes effect (applies to billing months starting on or after it)", example: "2027-02-01"}
-  - {name: field, type: string, required: true, allowed: [billing_basis, rate, commission, booked_units], description: Contract term changed, example: rate}
+  - {name: field, type: string, required: true, allowed: [billing_basis, rate, commission, booked_units, bonus_units, end_date], description: Contract term changed, example: rate}
   - {name: old_value, type: string, description: Value before the amendment, example: "18.50"}
-  - {name: new_value, type: string, required: true, description: "Value after the amendment (1p, 3p, currency, a gross rate, a commission percent or the new total booked units)", example: "16.00"}
+  - {name: new_value, type: string, required: true, description: "Value after the amendment (1p, 3p, currency, a gross rate, a commission percent or the new total booked units, or a new end date YYYY-MM-DD that trims the flight)", example: "16.00"}

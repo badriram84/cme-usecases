@@ -15,26 +15,46 @@ def invoice_of(order_line_id: str, period) -> tuple:
     return (str(order_line_id).rsplit("-", 1)[0], str(period))
 
 
+def invoice_id_of(order_line_id: str, period) -> str:
+    order, p = invoice_of(order_line_id, period)
+    return f"INV-{p[:4]}{p[5:7]}-{order[4:]}"
+
+
 class Reservations:
+    """The one registry of the generator. Every plant module (planted, planted_hard, planted_edge, planted_day, noise, noise types,
+    decoys, blind decoys, holdout, payments) claims through it; no module keeps its own used flag. Line-month claims are exact
+    keys; `invoice=True` also blocks the line-month's invoice (decoys: payment plants skip those invoices)."""
+
     def __init__(self):
         self.keys: dict = {}          # (order_line_id, period) -> owner
-        self.invoices: set = set()
+        self.invoices: dict = {}      # invoice_id -> owner
         self.truth_lines: set = set()
 
     def reserve(self, order_line_id, period, owner: str, invoice: bool = False) -> bool:
         k = (str(order_line_id), str(period))
+        if invoice:
+            self.invoices.setdefault(invoice_id_of(*k), owner)
         if k in self.keys:
             return False
         self.keys[k] = owner
-        if invoice:
-            self.invoices.add(invoice_of(*k))
         return True
 
-    add = lambda self, k: self.reserve(k[0], k[1], "late")     # set-style API used by the holdout kinds
+    def claim(self, lm, owner: str, invoice: bool = False) -> bool:
+        return self.reserve(lm["line"]["order_line_id"], lm["ms"], owner, invoice)
+
+    def free(self, lm) -> bool:
+        """True while the exact line-month is unclaimed (invoice and line blocks only matter to later modules that ask `in`)."""
+        return (lm["line"]["order_line_id"], str(lm["ms"])) not in self.keys
+
+    def reserve_invoice(self, invoice_id: str, owner: str) -> None:
+        self.invoices.setdefault(invoice_id, owner)
+
+    def invoice_taken(self, invoice_id: str) -> bool:
+        return invoice_id in self.invoices
 
     def __contains__(self, k) -> bool:
         k = (str(k[0]), str(k[1]))
-        return k in self.keys or invoice_of(*k) in self.invoices or k[0] in self.truth_lines
+        return k in self.keys or invoice_id_of(*k) in self.invoices or k[0] in self.truth_lines
 
     def sync(self, frame, owner: str) -> None:
         """Reserve (invoice-wide) every (order_line_id, invoice_period) row of a truth or decoy frame."""
@@ -51,3 +71,19 @@ def invoice_ids(frame) -> set:
         order, period = invoice_of(a, b)
         out.add(f"INV-{period[:4]}{period[5:7]}-{order[4:]}")
     return out
+
+
+def attach(lms) -> "Reservations":
+    """One registry for a line-month list: every line-month dict carries it as lm['reg'], so modules claim with claim(lm, owner)."""
+    reg = Reservations()
+    for lm in lms:
+        lm["reg"] = reg
+    return reg
+
+
+def claim(lm, owner: str, invoice: bool = False) -> bool:
+    return lm["reg"].claim(lm, owner, invoice)
+
+
+def free(lm) -> bool:
+    return lm["reg"].free(lm)

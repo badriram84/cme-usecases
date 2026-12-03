@@ -13,6 +13,8 @@ total about `planted.target_pct` of billings. expected_gap_amt is the money at s
 """
 from __future__ import annotations
 
+from uc1_ad_revenue.gen.reservations import claim, free  # noqa: F401
+
 import calendar
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -50,7 +52,7 @@ def vendor_of(cfg, asid) -> str | None:
     if not cfg.get("hard_mode"):
         return None
     return VENDOR_B if int(str(asid)[3:]) % 100 < float(cfg["hard"]["second_vendor_pct"]) else VENDOR
-TRUTH_COLUMNS = ["order_line_id", "invoice_period", "gap_code", "expected_gap_amt", "description", "source"]
+TRUTH_COLUMNS = ["order_line_id", "invoice_period", "gap_code", "expected_gap_amt", "description", "source", "invoice_id"]   # invoice_id: payment codes only
 DECOY_COLUMNS = ["decoy_id", "order_line_id", "invoice_period", "looks_like_code", "why_legit"]
 
 
@@ -68,7 +70,7 @@ class PlantedGaps(TruthWriter):
             return pd.DataFrame(columns=TRUTH_COLUMNS)
         df = df.rename(columns={"issue_type": "gap_code", "expected_amount": "expected_gap_amt"})
         df["source"] = df["source"].fillna("planted") if "source" in df.columns else "planted"
-        return df[TRUTH_COLUMNS]
+        return df.reindex(columns=TRUTH_COLUMNS)
 
 
 @dataclass
@@ -152,21 +154,21 @@ def _select(cands, budget, rng, lo=0.95, hi=1.15):
         c = cands[int(i)]
         if cum >= lo * budget:
             break
-        if c["gap"] > 0 and not c["lm"]["used"] and cum + c["gap"] <= hi * budget:
+        if c["gap"] > 0 and free(c["lm"]) and cum + c["gap"] <= hi * budget:
             chosen.append(c)
-            c["lm"]["used"] = True
+            claim(c["lm"], "planted")
             cum += c["gap"]
     if not chosen:
-        free = [c for c in cands if c["gap"] > 0 and not c["lm"]["used"]]
-        if free:
-            c = min(free, key=lambda c: c["gap"])
-            c["lm"]["used"] = True
+        open_ = [c for c in cands if c["gap"] > 0 and free(c["lm"])]
+        if open_:
+            c = min(open_, key=lambda c: c["gap"])
+            claim(c["lm"], "planted")
             chosen.append(c)
     return chosen
 
 
 def _plain(lm):
-    return not lm["used"] and lm["line"]["special"] is None
+    return free(lm) and lm["line"]["special"] is None
 
 
 def _fmt(d):

@@ -2,7 +2,7 @@
 -- Day-level definition: an amendment (billing basis, rate, commission, booked units, bonus units) applies only to days on or after its
 -- effective date; earlier days keep the old terms. Billable per day = units_day x rate_day x (1 - commission_day), with units_day on
 -- the billing basis in force that day (1p served, 3p measured, currency booked). The month is the SUM of its days: rates are never averaged.
--- The order end date is a term too: an end_date amendment (or an order end date inside the last booked month, see l_orders_flight) drops the
+-- The order end date is a term too: an end_date amendment drops the
 -- booked units of the days after it, by days; the per-day booking stays that of the booked flight.
 -- Placeholders ${catalog}, ${schema}, ${billable_basis_3p}, ${flight_whole_months} are substituted by the uc1_build job.
 

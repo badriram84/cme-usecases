@@ -46,9 +46,10 @@ billable_basis_3p: measured
 # Units of difference treated as rounding (a month's pro-rated booked units are fractional, delivered units are whole).
 rounding_tolerance_units: 1
 
-# Flight convention: a line whose flight starts on the 1st is booked in whole calendar months, so an order end date inside the last
-# month is a trim: the booked units of the days after it are dropped (day-level terms, 15_day_terms.sql).
-flight_whole_months: true
+# Flight convention: false = the booked flight is exactly start to end date. A flight trim needs explicit evidence (an end_date amendment in
+# io_amendment, or an order change record); booking shape alone is never inferred as a trim. true = legacy inference: a line whose flight starts on
+# the 1st is booked in whole calendar months and an order end date inside the last month is a trim.
+flight_whole_months: false
 
 # Booked daypart windows by air hour: [from_hour, to_hour). L6 compares each aired spot's air hour with its booked daypart's window
 # (the daypart label on the spot is only a label; a label that disagrees while the hour is inside the window is a data-quality note).

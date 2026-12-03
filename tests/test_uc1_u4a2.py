@@ -4,7 +4,7 @@ from core.sqlrun import load_statements
 
 def test_daypart_windows_and_flight_flag_in_config():
     p = band_params()
-    assert p["flight_whole_months"] == "true"
+    assert p["flight_whole_months"] == "false"
     assert "('prime', 20, 23)" in p["daypart_windows_values"]
 
 

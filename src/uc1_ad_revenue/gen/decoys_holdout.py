@@ -5,6 +5,8 @@ Each kind is one small function (rng, cfg, lms, tables, taken, n) -> [(lm, why_l
 """
 from __future__ import annotations
 
+from uc1_ad_revenue.gen.reservations import claim, free  # noqa: F401
+
 from datetime import timedelta
 
 import pandas as pd
@@ -18,7 +20,7 @@ STREAM_OFFSET = 9001
 # --------------------------------------------------------------------------- helpers
 def _candidates(rng, lms, taken, pred):
     """Free line-months passing pred, in a seeded random order."""
-    ok = [lm for lm in lms if not lm["used"] and lm["line"]["special"] is None
+    ok = [lm for lm in lms if lm["line"]["special"] is None
           and (lm["line"]["order_line_id"], lm["ms"].isoformat()) not in taken and pred(lm)]
     ok.sort(key=lambda lm: (lm["line"]["order_line_id"], lm["ms"]))
     return [ok[int(i)] for i in rng.permutation(len(ok))]
@@ -150,7 +152,7 @@ def k_flat_fee(rng, cfg, lms, t, taken, n):
 
 
 def k_flight_trim(rng, cfg, lms, t, taken, n):
-    """Guaranteed line delivers about 75% of the month's booked units because the order's end date was cut short."""
+    """Guaranteed line delivers about 75% of the month's booked units because an end_date amendment cut the flight short (the order keeps its booked end date)."""
     out = []
     for lm in _candidates(rng, lms, taken, lambda x: _digital(x, ("1p", "3p")) and x["line"]["guarantee_type"] == "guaranteed"
                           and x["m"] == x["line"]["mi"][-1]):
@@ -165,9 +167,12 @@ def k_flight_trim(rng, cfg, lms, t, taken, n):
             t[key] = df[~drop].reset_index(drop=True)
         key, col = ("delivery_1p", "impressions") if l["billing_basis"] == "1p" else ("verification_3p", "measured_impressions")
         units = int(t[key].loc[_month_sel(t[key], l["ad_server_line_id"], lm), col].astype(float).sum())
-        t["orders"].loc[t["orders"]["order_line_id"] == l["order_line_id"], "end_date"] = last
+        old_end = t["orders"].loc[t["orders"]["order_line_id"] == l["order_line_id"], "end_date"].iloc[0]
+        row = {"order_line_id": l["order_line_id"], "effective_date": ms, "field": "end_date",     # explicit evidence: an end_date amendment
+               "old_value": pd.Timestamp(old_end).date().isoformat(), "new_value": last.isoformat()}
+        t["io_amendment"] = pd.concat([t["io_amendment"], pd.DataFrame([row])], ignore_index=True)
         _rebill(t, lm, units)
-        out.append((lm, "The order's end_date was shortened, so the line ran fewer days and the booked units were pro-rated to that flight."))
+        out.append((lm, "An end_date amendment shortened the flight, so the line ran fewer days and the booked units were pro-rated to that flight."))
     return out
 
 
@@ -223,8 +228,7 @@ def plant_holdout(cfg: dict, lms: list, tables: dict, taken) -> list[dict]:
     rows = []
     for name, code, fn in KINDS:
         for i, (lm, why) in enumerate(fn(rng, cfg, lms, tables, taken, n), start=1):
-            lm["used"] = True
-            taken.add((lm["line"]["order_line_id"], lm["ms"].isoformat()))
+            claim(lm, "holdout")
             rows.append({"decoy_id": f"H_{name}-{i:03d}", "order_line_id": lm["line"]["order_line_id"],
                          "invoice_period": lm["ms"].isoformat(), "looks_like_code": code, "why_legit": why})
     return rows

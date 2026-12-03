@@ -6,6 +6,8 @@ Two stages: "lm" kinds change line-months before the tables are built (plant_bli
 invoices/payments (apply_blind_tables). Own rng (seed + 303), so clean mode and every other draw stay untouched."""
 from __future__ import annotations
 
+from uc1_ad_revenue.gen.reservations import claim, free  # noqa: F401
+
 from datetime import timedelta
 
 import numpy as np
@@ -49,7 +51,7 @@ class Ctx:
         self.counts[kind] = self.counts.get(kind, 0) + 1
         self.out["decoys"].append({"decoy_id": f"B_{kind}-{self.counts[kind]:03d}", "order_line_id": lm["line"]["order_line_id"],
                                    "invoice_period": lm["ms"].isoformat(), "looks_like_code": code, "why_legit": why})
-        lm["used"] = True
+        claim(lm, "blind_decoy", invoice=True)
 
     def shuffled(self, seq):
         return [seq[int(i)] for i in self.rng.permutation(len(seq))]
@@ -92,7 +94,7 @@ def _l2_cap(c, lms):
         _set_delivery(lm, int(round(capped * float(c.rng.uniform(1.10, 1.25)))), capped)
         c.order_col(lm["line"]["order_line_id"], "billing_cap_pct", cap)
         for x in group:
-            x["used"] = True
+            claim(x, "blind_decoy")
         c.add("L2_cap", "L2", lm, f"Over-delivery above the order's billing cap ({cap:g}% of booked): billed units are capped by contract")
         done += 1
 
@@ -115,7 +117,7 @@ def _l2_bonus(c, lms):
             _set_delivery(lm, lm["booked"] + bonus, lm["booked"])
         c.order_col(lm["line"]["order_line_id"], "bonus_units", float(bonus))
         for x in group:
-            x["used"] = True
+            claim(x, "blind_decoy")
         c.add("L2_bonus", "L2", lm, "Over-delivery equals the free bonus units on the order line; booked units billed")
         done += 1
 
@@ -160,7 +162,7 @@ def _l6_preapproved(c, lms):
         dp = c.shuffled([d for d in DAYPARTS if d != l["daypart"]])[0]
         lm["k_off"], lm["off_dp"] = k, dp
         kind = "makegood" if makegood else "bonus"
-        c.out["approvals"].append((l["order_line_id"], float(k), lm["ms"], _month_end(lm["ms"]), None, None,
+        c.out["approvals"].append((l["order_line_id"], float(k), lm["ms"], _month_end(lm["ms"]), lm["ms"], None,     # shortfall_period: the approval covers its own month only
                                    dp, kind, lm["ms"] - timedelta(days=3)))
         c.add("L6_preapproved", "L6", lm, f"Spots outside the booked daypart were pre-approved by the agency as a {kind} in {dp}")
 
@@ -181,7 +183,7 @@ def _l10_seller_cancel(c, lms):
     """Cancelled inside the notice period, no fee billed, but the seller cancelled (order carries cancelled_by = seller). The
     inside-notice lines that bill a fee are used up by the planted and waiver cases, so a notice-compliant cancelled line is given a
     longer notice term (a revised notice term on the order) and becomes the look-alike."""
-    pool = [x for x in lms if x["line"]["special"] in ("cancel_inside", "cancel_clean") and not x["used"]
+    pool = [x for x in lms if x["line"]["special"] in ("cancel_inside", "cancel_clean") and free(x)
             and x["ms"] == x["ms"].replace(year=x["line"]["stop"].year, month=x["line"]["stop"].month, day=1)
             and (x["fee"] is None or x["fee"] and x["line"]["special"] == "cancel_inside")]
     for lm in c.shuffled(pool)[: c.n]:
@@ -200,17 +202,21 @@ def _prepare_pool(c, t):
     sign = np.where(inv["credit_memo_flag"].astype(bool), -1.0, 1.0)
     total = (inv["billed_amount"] * sign).groupby(inv["invoice_id"]).sum().round(2)
     npay = pay.groupby("remittance_invoice_id").size()
-    free = {(x["line"]["order_line_id"], x["ms"]): x for x in c.lms if not x["used"]}
+    open_lms = {(x["line"]["order_line_id"], x["ms"]): x for x in c.lms if free(x)}
     cand = inv[(~inv["credit_memo_flag"].astype(bool)) & inv["order_line_id"].notna()].copy()
     cand["_key"] = list(zip(cand["order_line_id"], cand["period_start"]))
-    cand = cand[cand["_key"].isin(free)].sort_values("billed_amount", ascending=False).drop_duplicates("invoice_id")
+    # payment terms (tolerance, early-pay discount, bank-fee) are order-level: an order whose invoice carries a planted payment gap never gets one
+    reg = c.lms[0]["reg"]
+    paid_orders = {"ORD-" + iid.split("-")[2] for iid, own in reg.invoices.items() if own == "payments"}
+    cand = cand[~cand["order_line_id"].str.rsplit("-", n=1).str[0].isin(paid_orders)]
+    cand = cand[cand["_key"].isin(open_lms)].sort_values("billed_amount", ascending=False).drop_duplicates("invoice_id")
     for _, r in cand.iterrows():
         iid = r["invoice_id"]
         p = pay[pay["remittance_invoice_id"] == iid]
         if len(p) == 1 and npay[iid] == 1 and abs(float(p["amount"].iloc[0]) - float(total[iid])) < 0.005:
             c.pool.append({"inv": iid, "total": float(total[iid]), "pid": p["payment_id"].iloc[0], "payer": p["payer_id"].iloc[0],
                            "pdate": p["payment_date"].iloc[0], "line": r["order_line_id"], "ms": r["period_start"],
-                           "order": r["order_line_id"].rsplit("-", 1)[0], "lm": free[r["_key"]]})
+                           "order": r["order_line_id"].rsplit("-", 1)[0], "lm": open_lms[r["_key"]]})
     c.pool = c.shuffled(c.pool)
 
 

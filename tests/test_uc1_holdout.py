@@ -20,8 +20,10 @@ def _fresh(cfg, ds):
     _assign_special(cfg, coregen.make_rng(s + 12), lines)
     lms = _build_line_months(cfg, coregen.make_rng(s + 13), months, lines)
     tables = {k: v.copy(deep=True) for k, v in ds.tables.items()}
-    taken = {(r.order_line_id, str(r.invoice_period)) for r in ds.truth.to_frame().itertuples()}
-    taken |= {(r.order_line_id, str(r.invoice_period)) for r in ds.decoys.itertuples()}
+    taken = lms[0]["reg"]                                   # the one registry: truth and every decoy so far are in it
+    for fr, owner in ((ds.truth.to_frame(), "truth"), (ds.decoys, "decoy")):          # exact line-months, as the unit test always used
+        for r in fr.itertuples():
+            taken.reserve(r.order_line_id, str(r.invoice_period), owner)
     return lms, tables, taken
 
 

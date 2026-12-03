@@ -22,14 +22,15 @@ GROUP BY ad_server_line_id, trunc(`date`, 'MM');
 
 -- Linear: served spots are aired + makegood (preempted spots did not run). Daypart is judged by AIR HOUR: an aired spot is off-daypart
 -- when its air hour lies outside the booked daypart's window (l_daypart_window; the label on the spot does not matter), unless a makegood
--- approval covers the daypart the spot aired in. A label that differs from the booked daypart while the hour is inside the booked
+-- approval covers the daypart the spot aired in, for the approval's own period only (shortfall_period; blank = any month, as for makegoods). A label that differs from the booked daypart while the hour is inside the booked
 -- window is only a label mismatch (data-quality note in L06, not a finding).
 CREATE OR REPLACE TEMP VIEW l_spot_month AS
 SELECT order_line_id, trunc(CAST(air_datetime AS DATE), 'MM') AS ms,
        SUM(CASE WHEN status IN ('aired', 'makegood') THEN 1 ELSE 0 END) AS served_units,
        SUM(CASE WHEN status = 'aired' AND NOT in_window AND NOT EXISTS (
              SELECT 1 FROM ${catalog}.${schema}.silver_makegoods mg WHERE mg.order_line_id = x.order_line_id AND mg.approval_type IS NOT NULL
-               AND mg.approved_daypart = x.air_daypart) THEN 1 ELSE 0 END) AS off_daypart_spots,
+               AND mg.approved_daypart = x.air_daypart
+               AND COALESCE(mg.shortfall_period, trunc(CAST(x.air_datetime AS DATE), 'MM')) = trunc(CAST(x.air_datetime AS DATE), 'MM')) THEN 1 ELSE 0 END) AS off_daypart_spots,
        SUM(CASE WHEN status = 'aired' AND in_window AND daypart_aired <> daypart_booked THEN 1 ELSE 0 END) AS label_mismatch_spots,
        MAX(CAST(air_datetime AS DATE)) AS last_date
 FROM (SELECT a.*, hour(a.air_datetime) BETWEEN bw.h_from AND bw.h_to - 1 AS in_window,

@@ -1,0 +1,33 @@
+# Synthetic clause library: invented IO terms with plain-language summaries of standard industry practice, written for this project.
+# One clause per rule code. Summaries carry no digits (the model sees them and must never copy a number). Loaded into ref_clause_library.
+clauses:
+  - {clause_id: "C-DEL-01", section_ref: "Section 4.1", applies_code: L1, offers_makegood: true,
+     title: "Delivery guarantee and makegoods",
+     summary: "A guaranteed line should deliver the booked units. When it falls short, the seller normally offers a makegood inside the window before any credit is considered."}
+  - {clause_id: "C-OVR-01", section_ref: "Section 4.3", applies_code: L2, offers_makegood: false,
+     title: "Billing for over-delivery",
+     summary: "Units delivered above the booked amount are billable at the order rate unless the order caps billing or the extra units are a stated bonus."}
+  - {clause_id: "C-VER-01", section_ref: "Section 5.2", applies_code: L3, offers_makegood: false,
+     title: "First-party and third-party reconciliation",
+     summary: "Ad server and verification counts are expected to agree within the stated tolerance. A larger difference is reviewed with both reports."}
+  - {clause_id: "C-BAS-01", section_ref: "Section 5.1", applies_code: L4, offers_makegood: false,
+     title: "Billing basis",
+     summary: "Each line is billed on the count named in the order, either the ad server count or the verification count, until an amendment changes it."}
+  - {clause_id: "C-DPT-01", section_ref: "Section 6.2", applies_code: L6, offers_makegood: false,
+     title: "Daypart placement",
+     summary: "Spots should air inside the booked daypart window. Spots outside it are credited or re-run unless the buyer pre-approved the placement."}
+  - {clause_id: "C-CXL-01", section_ref: "Section 8.1", applies_code: L10, offers_makegood: false,
+     title: "Cancellation notice and fee",
+     summary: "A line cancelled inside the notice period by the buyer carries the cancellation fee, unless the fee was waived in writing or the seller cancelled."}
+  - {clause_id: "C-RAT-01", section_ref: "Section 3.2", applies_code: L11, offers_makegood: false,
+     title: "Rates and commission",
+     summary: "Invoices apply the rate and agency commission in the order, from the day an amendment takes effect."}
+  - {clause_id: "C-REF-01", section_ref: "Section 7.1", applies_code: L12, offers_makegood: false,
+     title: "Order reference on invoices",
+     summary: "Every invoice line carries the order line reference so it can be matched to the order and paid."}
+  - {clause_id: "C-PAY-01", section_ref: "Section 9.1", applies_code: underpaid, offers_makegood: false,
+     title: "Payment in full",
+     summary: "Invoices are paid in full by the due date. A short payment is followed up unless a stated discount, bank fee or credit memo explains it."}
+  - {clause_id: "C-PAY-02", section_ref: "Section 9.4", applies_code: overpaid, offers_makegood: false,
+     title: "Overpayment handling",
+     summary: "Cash received above the invoice total is not revenue. It is credited to the next invoice or refunded on request."}

@@ -1,6 +1,8 @@
 """Hard-mode edge bands and the generator noise self-check. New noise types register in noise_types.py."""
 from __future__ import annotations
 
+from uc1_ad_revenue.gen.reservations import claim, free  # noqa: F401
+
 import calendar
 from datetime import date, datetime, timedelta
 
@@ -59,12 +61,12 @@ def _apply_hard(cfg, lms, truth) -> dict:
     n_l3 = int(round(h["edge_l3_share"] * len(pool)))
     for i in order[:n_noise]:
         lm = pool[i]
-        lm["used"] = True
+        claim(lm, "noise")
         _set_p1_gap(lm, float(rng.uniform(*h["edge_noise_band"])) / 100)
     for i in order[n_noise:n_noise + n_l3]:
         lm = pool[i]
         g = float(rng.uniform(*h["edge_l3_band"])) / 100
-        lm["used"] = True
+        claim(lm, "noise")
         _set_p1_gap(lm, g)
         l = lm["line"]
         truth.add("L3", {"order_line_id": l["order_line_id"], "invoice_period": lm["ms"].isoformat()},
@@ -79,7 +81,7 @@ def _noise_self_check(lms, truth) -> int:
     n = 0
     for lm in lms:
         l = lm["line"]
-        if lm["used"] or l["special"] is not None or lm["d1"] is None or l["channel"] == "linear":
+        if not free(lm) or l["special"] is not None or lm["d1"] is None or l["channel"] == "linear":
             continue
         key = {"order_line_id": l["order_line_id"], "invoice_period": lm["ms"].isoformat()}
         net = lambda u: round(_net(u, l["gross_rate"], l["rate_type"], l["comm"]), 2)

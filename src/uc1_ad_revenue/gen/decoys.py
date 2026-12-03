@@ -1,6 +1,8 @@
 """Hard-mode decoys: legitimate look-alikes, each with evidence in the source tables."""
 from __future__ import annotations
 
+from uc1_ad_revenue.gen.reservations import claim, free  # noqa: F401
+
 import calendar
 from datetime import date, datetime, timedelta
 
@@ -54,7 +56,7 @@ def _plant_decoys(cfg, lms) -> dict:
         counts[kind] = counts.get(kind, 0) + 1
         out["decoys"].append({"decoy_id": f"{kind}-{counts[kind]:03d}", "order_line_id": lm["line"]["order_line_id"],
                               "invoice_period": lm["ms"].isoformat(), "looks_like_code": code, "why_legit": why})
-        lm["used"] = True
+        claim(lm, "decoy", invoice=True)
 
     def price(lm, units):
         l = lm["line"]

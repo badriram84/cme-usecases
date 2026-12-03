@@ -5,7 +5,7 @@
 DELETE FROM ${catalog}.${schema}.gold_gap_findings WHERE gap_code = 'overpaid';
 
 INSERT INTO ${catalog}.${schema}.gold_gap_findings
-  (finding_id, order_line_id, invoice_period, gap_code, gap_amt, evidence, band, confidence, created_at)
+  (finding_id, order_line_id, invoice_period, gap_code, gap_amt, evidence, band, confidence, created_at, invoice_id)
 WITH inv AS (
   SELECT invoice_id, SUM(sgn_amount) AS billed, MIN(trunc(period_start, 'MM')) AS ms
   FROM m_invoice_lines GROUP BY invoice_id
@@ -23,7 +23,7 @@ SELECT concat('OVERPAID-', inv.invoice_id), a.matched_order_line_id, inv.ms, 'ov
        CAST(p.paid - inv.billed AS DECIMAL(18,2)),
        to_json(named_struct('invoice_id', inv.invoice_id, 'billed', inv.billed, 'paid', p.paid, 'payments', p.n_payments,
                             'shortfall_pct', ROUND((inv.billed - p.paid) * 100 / inv.billed, 3), 'recoverable', 0)),
-       'overpaid', 0.95, current_timestamp()
+       'overpaid', 0.95, current_timestamp(), inv.invoice_id
 FROM inv
 JOIN paid p ON inv.invoice_id = p.invoice_id
 LEFT JOIN anchor a ON inv.invoice_id = a.invoice_id AND a.rn = 1

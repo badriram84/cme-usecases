@@ -5,6 +5,8 @@ A noise function marks line-months (lm keys read by delivery.py / invoices.py) a
 scorer can report, per type, how many were wrongly flagged. Own rng (seed + 404): clean mode and other draws are untouched."""
 from __future__ import annotations
 
+from uc1_ad_revenue.gen.reservations import claim, free  # noqa: F401
+
 from datetime import timedelta
 
 from core import gen as coregen
@@ -20,7 +22,7 @@ def noise_type(f):
 
 def _digital(lm) -> bool:
     l = lm["line"]
-    return _plain(lm) and l["channel"] != "linear" and l["billing_basis"] != "currency" and bool(lm["d3"]) and bool(lm["d1"]) and not lm["used"]
+    return _plain(lm) and l["channel"] != "linear" and l["billing_basis"] != "currency" and bool(lm["d3"]) and bool(lm["d1"])
 
 
 def _drift(ref: str, rng) -> str:
@@ -80,7 +82,7 @@ def plant_noise(cfg, lms) -> dict:
         pool = [lm for lm in lms if _digital(lm) and (name != "month_end_next_day" or (lm["act"] == _dim(lm["ms"]) and lm["m"] != max(x["m"] for x in lms)))]
         for k, lm in enumerate(_pick(pool, n, rng), 1):
             code, why = f(lm, rng)
-            lm["used"] = True
+            claim(lm, "noise_decoy", invoice=True)
             rows.append({"decoy_id": f"N_{name}-{k:03d}", "order_line_id": lm["line"]["order_line_id"],
                          "invoice_period": lm["ms"].isoformat(), "looks_like_code": code, "why_legit": why})
     return {"decoys": rows}
