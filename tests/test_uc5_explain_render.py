@@ -122,3 +122,19 @@ def test_each_worker_thread_gets_its_own_client(monkeypatch):
     with ThreadPoolExecutor(2) as ex:
         got = list(ex.map(lambda _: (base.worker_client(), base.worker_client()), range(2)))
     assert all(a is b for a, b in got) and len(made) <= 2
+
+
+def test_client_timeout_and_retries_come_from_config(monkeypatch):
+    import sys
+    import types
+    from core.llm import base
+    seen = {}
+    c = SimpleNamespace(with_options=lambda **kw: seen.update(kw) or "tuned")
+    sdk = types.ModuleType("databricks.sdk")
+    sdk.WorkspaceClient = lambda: SimpleNamespace(serving_endpoints=SimpleNamespace(get_open_ai_client=lambda: c))
+    monkeypatch.setitem(sys.modules, "databricks.sdk", sdk)
+    monkeypatch.setitem(sys.modules, "databricks", types.ModuleType("databricks"))
+    base._local.client = None
+    llm.load_llm_config()
+    assert base.worker_client() == "tuned" and seen == {"timeout": 20.0, "max_retries": 2}
+    base._local.client = None

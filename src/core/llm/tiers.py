@@ -22,6 +22,8 @@ def load_llm_config(path=None, endpoints: dict | None = None) -> dict:
     for name, ep in (endpoints or {}).items():
         if ep:
             cfg["tiers"][name]["endpoint"] = ep
+    from core.llm import base
+    base.configure_client(**(cfg.get("client") or {}))
     return cfg
 
 

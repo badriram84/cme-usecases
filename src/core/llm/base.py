@@ -64,6 +64,17 @@ def _content_text(content) -> str:
 
 
 _local = threading.local()
+_client_opts: dict = {}
+
+
+def configure_client(timeout_s=None, max_retries=None) -> None:
+    """Per-attempt timeout and SDK retries for clients built by worker_client (config/llm.yaml `client:`). A call that hangs is cut at
+    timeout_s and retried instead of holding a worker for the SDK default (60 s and more per attempt)."""
+    _client_opts.clear()
+    if timeout_s is not None:
+        _client_opts["timeout"] = float(timeout_s)
+    if max_retries is not None:
+        _client_opts["max_retries"] = int(max_retries)
 
 
 def worker_client():
@@ -71,7 +82,8 @@ def worker_client():
     (a shared client can serialize calls, and building one per call repeats the sign-in)."""
     if getattr(_local, "client", None) is None:
         from databricks.sdk import WorkspaceClient
-        _local.client = WorkspaceClient().serving_endpoints.get_open_ai_client()
+        c = WorkspaceClient().serving_endpoints.get_open_ai_client()
+        _local.client = c.with_options(**_client_opts) if _client_opts and hasattr(c, "with_options") else c
     return _local.client
 
 
