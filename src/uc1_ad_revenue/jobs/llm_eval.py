@@ -89,7 +89,7 @@ def show(r, kind):
     print("SHOWN", o.get("text"))
 
 
-def run(spark, catalog, schema, endpoints=None, client=None) -> bool:
+def run(spark, catalog, schema, endpoints=None, client=None, which: str = "both") -> bool:
     t0 = time.time()
     cfg = load_explain_config()
     llm_cfg = llm.load_llm_config(endpoints=endpoints)
@@ -105,6 +105,8 @@ def run(spark, catalog, schema, endpoints=None, client=None) -> bool:
     exp = expected_clauses(dev + gate, base, truth, clauses)
     res, rows, metrics = {}, [], {}
     for name, cs in (("dev", sorted(dev, key=lambda c: -c["priority"])), ("gate", gate)):
+        if which not in ("both", name):      # dev rounds run the dev set only: the gate set is judged once, in the final run
+            continue
         k0 = len(log.rows)
         res[name] = runner.run_cases(cs, llm_cfg, cfg, clauses, log, client=client)
         j = J.judge(res[name], cfg, clauses, exp)
@@ -126,7 +128,7 @@ def run(spark, catalog, schema, endpoints=None, client=None) -> bool:
     tot = {"calls": len(log.rows), "tokens_in": sum(r["tokens_in"] for r in log.rows), "tokens_out": sum(r["tokens_out"] for r in log.rows),
            "est_dbu": round(sum(r["est_dbu"] or 0 for r in log.rows), 6), "est_cost": round(sum(r["est_cost"] or 0 for r in log.rows), 4)}
     print("USAGE_TOTAL", json.dumps(tot), "LATENCY", json.dumps(lat), "PATH per-call, workers", cfg["workers"])
-    g = res["gate"]
+    g = res.get("gate") or res["dev"]
     pick = lambda code, kind, n: [r for r in g if r["card"]["rule_code"] == code and r.get(kind)][:n]  # noqa: E731
     seen_codes = []
     for r in g:                           # 3 explanations from different rule codes, then 2 draft notes
@@ -148,9 +150,10 @@ def main() -> None:
     p.add_argument("--schema", required=True)
     p.add_argument("--llm-small", default=None)
     p.add_argument("--llm-mid", default=None)
+    p.add_argument("--sets", choices=["dev", "gate", "both"], default="both")
     a = p.parse_args()
     from pyspark.sql import SparkSession
-    run(SparkSession.builder.getOrCreate(), a.catalog, a.schema, endpoints={"small": a.llm_small, "mid": a.llm_mid})
+    run(SparkSession.builder.getOrCreate(), a.catalog, a.schema, endpoints={"small": a.llm_small, "mid": a.llm_mid}, which=a.sets)
 
 
 if __name__ == "__main__":

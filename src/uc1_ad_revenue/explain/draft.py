@@ -11,18 +11,19 @@ SYSTEM = ("You draft a short note from a media seller's billing team to an agenc
           "{\"text\": \"...\"}. Tone: friendly, factual, no blame; describe what the records show, never who caused it. Write 4 to 6 short sentences, "
           "no greeting line and no sign-off (the system adds the closing lines). You never see or write numbers: refer to a value only through a "
           "placeholder in curly braces from the card's placeholders, for example {gap_amount}. Never write a digit, never spell out a number, and use no "
-          "placeholder that is not in the list. Any sentence that says more, less, short, over, above, below, ahead or behind must also contain a "
-          "placeholder figure. If makegood_first is true, offer a makegood before mentioning any credit; otherwise do not offer a makegood. "
-          "If recoverable is false, say the amount will be credited toward future invoices or refunded on request, not collected. Ask them to confirm or send "
-          "their records. Do not state that anything is credited, approved or settled, and do not use the words final or guaranteed. You may mention the "
-          "clause only as {clause_id}.\n"
-          "Example: {\"text\": \"Our records for {line_id} in {invoice_period} show a difference of {short_units} units between the order and delivery. "
-          "We would like to offer a makegood so the line can reach its booked units. Could you let us know if that works, or share your own report so we can "
-          "compare? The amount involved is {gap_amount}.\"}")
+          "placeholder that is not in the list. Dollar placeholders are money and unit placeholders are counts: never call a dollar placeholder 'units'. "
+          "Do not use the words over, under, more, less, short, above, below, ahead, behind, higher or lower unless the same sentence also holds a "
+          "placeholder figure. If makegood_first is true, offer a makegood before mentioning any credit; if it is false, do not mention a makegood. "
+          "If recoverable is true, do not mention credits or refunds: ask them to confirm the figures or send their records. If recoverable is false, "
+          "say the amount is applied to future invoices or refunded on request. Do not state that anything is credited, approved or settled, and do not use "
+          "the words final or guaranteed. You may mention the clause only as {clause_id}.")
 
 
 def messages(card: dict) -> list[dict]:
-    return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "Card:\n" + json.dumps(cards.model_view(card), separators=(",", ":"))}]
+    ex = json.dumps({"text": cards.example_text(card, True)})
+    system = SYSTEM + " Use ONLY the placeholders listed in the card. Example for this card: " + ex
+    return [{"role": "system", "content": system},
+            {"role": "user", "content": "Card:\n" + json.dumps(cards.model_view(card), separators=(",", ":"))}]
 
 
 def draft(card: dict, llm_cfg: dict, cfg: dict, library: list[dict], log, client=None, request_id: str | None = None) -> dict:

@@ -36,6 +36,9 @@ variables:
   holdout:
     description: "UC1 hard mode only: true adds the held-out blind decoys (scored once in the holdout suite)"
     default: "false"
+  eval_sets:
+    description: "uc1_llm_eval: dev (prompt rounds), gate (judged once) or both"
+    default: both
   llm_small:
     description: Small LLM serving endpoint
     default: databricks-gpt-oss-20b

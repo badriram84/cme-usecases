@@ -153,3 +153,5 @@ resources:
               - ${var.llm_small}
               - --llm-mid
               - ${var.llm_mid}
+              - --sets
+              - ${var.eval_sets}

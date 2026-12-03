@@ -6,7 +6,7 @@ from datetime import date
 
 import pandas as pd
 
-LABELS = {"L1": "under-delivery on a guaranteed line", "L2": "over-delivery that was not billed", "L3": "first-party and third-party counts disagree",
+LABELS = {"L1": "a line delivered fewer units than booked, with no makegood scheduled", "L2": "over-delivery that was not billed", "L3": "first-party and third-party counts disagree",
           "L4": "invoice used the wrong count", "L6": "spots aired outside the booked daypart", "L10": "cancellation fee not billed",
           "L11": "wrong rate or commission on the invoice", "L12": "invoice line with a missing or wrong order reference",
           "underpaid": "customer paid less than was billed", "overpaid": "customer paid more than was billed"}
@@ -31,9 +31,9 @@ DIRECTION = {"L1": {"delivery": "short", "billing": "none"}, "L2": {"delivery": 
              "L10": {"billing": "under"}, "L11": {"billing": "under"}, "L12": {"billing": "unmatched"},
              "underpaid": {"payment": "under"}, "overpaid": {"payment": "over"}}
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
-DESC = {"gap_amount": "the money at stake for this case", "booked_units": "units booked", "delivered_units": "units delivered",
-        "short_units": "the unit difference (see direction)", "pct_delivered": "delivered as a share of booked", "billed": "amount invoiced",
-        "billable": "amount the contract says is billable", "paid": "cash applied", "invoice_period": "invoice month",
+DESC = {"gap_amount": "the money at stake for this case", "booked_units": "count of units booked", "delivered_units": "count of units delivered",
+        "short_units": "the difference in units (a count, not dollars)", "pct_delivered": "delivered as a share of booked", "billed": "dollar amount invoiced",
+        "billable": "dollar amount the contract says is billable", "paid": "dollar amount of cash applied", "invoice_period": "invoice month",
         "days_since_period_end": "days since the invoice month ended", "advertiser": "advertiser name", "line_id": "order line reference",
         "invoice_id": "invoice reference", "clause_id": "clause id", "section_ref": "section of the terms", "evidence_1": "first evidence row",
         "evidence_2": "second evidence row", "evidence_amount_1": "amount of the first evidence row", "evidence_amount_2": "amount of the second evidence row"}
@@ -124,3 +124,11 @@ def model_view(card: dict) -> dict:
             "clause": {"title": card["clause"]["title"], "summary": card["clause"]["summary"]},
             "makegood_first": card["clause"]["makegood_first"], "recoverable": card["recoverable"],
             "placeholders": card["descriptions"]}
+
+
+def example_text(card: dict, notes: bool = False) -> str:
+    """A model-style sentence built only from the placeholders THIS card has, so the example never points at a placeholder the card lacks."""
+    v = card["values"]
+    first = "The two systems disagree for {line_id} in {invoice_period}." if "line_id" in v else "The two systems disagree in {invoice_period}."
+    mid = (" The two differ by {short_units} units, which puts {gap_amount} at stake." if "short_units" in v else " That puts {gap_amount} at stake.")
+    return first + mid + (" Could you confirm these figures or send your own records?" if notes else " See {clause_id}.")

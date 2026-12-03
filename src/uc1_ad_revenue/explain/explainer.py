@@ -8,16 +8,18 @@ from uc1_ad_revenue.explain import cards, clauses, text as T
 FEATURE = "explain"
 SYSTEM = ("You explain a revenue-gap case to a billing analyst. Reply with JSON only: {\"text\": \"...\"}. Write 3 to 4 short plain sentences. "
           "You never see or write numbers: refer to a value only through a placeholder in curly braces from the card's placeholders, for example "
-          "{gap_amount}. Never write a digit, never spell out a number, and use no placeholder that is not in the list. "
-          "Say which two systems disagree and what that means. Any sentence that says more, less, short, over, above, below, ahead or behind "
-          "must also contain a placeholder figure, such as {short_units} or {gap_amount}. You may mention the clause only as {clause_id}. "
-          "Do not promise outcomes and do not use the words final, guaranteed or approved.\n"
-          "Example: {\"text\": \"The order and the delivery reports disagree for {line_id} in {invoice_period}. Delivery was short by {short_units} units, "
-          "which puts {gap_amount} at stake. See {clause_id}.\"}")
+          "{gap_amount}. Never write a digit, never spell out a number, and use no placeholder that is not in the list. Dollar placeholders are money, "
+          "unit placeholders are counts. Say which two systems disagree and what that means, following the card's rule and direction. "
+          "Do not use the words over, under, more, less, short, above, below, ahead, behind, higher or lower unless the same sentence also holds a "
+          "placeholder figure. You may mention the clause only as {clause_id}. "
+          "Do not promise outcomes and do not use the words final, guaranteed or approved.")
 
 
 def messages(card: dict) -> list[dict]:
-    return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "Card:\n" + json.dumps(cards.model_view(card), separators=(",", ":"))}]
+    ex = json.dumps({"text": cards.example_text(card, False)})
+    system = SYSTEM + " Use ONLY the placeholders listed in the card. Example for this card: " + ex
+    return [{"role": "system", "content": system},
+            {"role": "user", "content": "Card:\n" + json.dumps(cards.model_view(card), separators=(",", ":"))}]
 
 
 def check_text(raw: str, card: dict, cfg: dict, library: list[dict]) -> dict:
