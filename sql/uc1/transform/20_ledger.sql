@@ -20,15 +20,23 @@ SELECT ad_server_line_id, trunc(`date`, 'MM') AS ms,
 FROM l_d3p
 GROUP BY ad_server_line_id, trunc(`date`, 'MM');
 
--- Linear: served spots are aired + makegood (preempted spots did not run); off-daypart counts aired spots only.
+-- Linear: served spots are aired + makegood (preempted spots did not run). Daypart is judged by AIR HOUR: an aired spot is off-daypart
+-- when its air hour lies outside the booked daypart's window (l_daypart_window; the label on the spot does not matter), unless a makegood
+-- approval covers the daypart the spot aired in. A label that differs from the booked daypart while the hour is inside the booked
+-- window is only a label mismatch (data-quality note in L06, not a finding).
 CREATE OR REPLACE TEMP VIEW l_spot_month AS
 SELECT order_line_id, trunc(CAST(air_datetime AS DATE), 'MM') AS ms,
        SUM(CASE WHEN status IN ('aired', 'makegood') THEN 1 ELSE 0 END) AS served_units,
-       SUM(CASE WHEN status = 'aired' AND daypart_aired <> daypart_booked AND NOT EXISTS (
-             SELECT 1 FROM ${catalog}.${schema}.silver_makegoods mg WHERE mg.order_line_id = a.order_line_id AND mg.approval_type IS NOT NULL
-               AND mg.approved_daypart = a.daypart_aired) THEN 1 ELSE 0 END) AS off_daypart_spots,
+       SUM(CASE WHEN status = 'aired' AND NOT in_window AND NOT EXISTS (
+             SELECT 1 FROM ${catalog}.${schema}.silver_makegoods mg WHERE mg.order_line_id = x.order_line_id AND mg.approval_type IS NOT NULL
+               AND mg.approved_daypart = x.air_daypart) THEN 1 ELSE 0 END) AS off_daypart_spots,
+       SUM(CASE WHEN status = 'aired' AND in_window AND daypart_aired <> daypart_booked THEN 1 ELSE 0 END) AS label_mismatch_spots,
        MAX(CAST(air_datetime AS DATE)) AS last_date
-FROM ${catalog}.${schema}.silver_as_run a
+FROM (SELECT a.*, hour(a.air_datetime) BETWEEN bw.h_from AND bw.h_to - 1 AS in_window,
+             COALESCE(aw.daypart, a.daypart_aired) AS air_daypart
+      FROM ${catalog}.${schema}.silver_as_run a
+      LEFT JOIN l_daypart_window bw ON bw.daypart = a.daypart_booked
+      LEFT JOIN l_daypart_window aw ON hour(a.air_datetime) BETWEEN aw.h_from AND aw.h_to - 1) x
 GROUP BY order_line_id, trunc(CAST(air_datetime AS DATE), 'MM');
 
 -- Matched invoice lines per line-month. Usage lines have billed_units; a cancellation fee line has none.
@@ -132,6 +140,7 @@ u AS (
          CAST(d3.measured_units AS DECIMAL(18,4)) AS measured_units,
          CAST(d3.ivt_units AS DECIMAL(18,4)) AS ivt_units,
          CAST(COALESCE(sp.off_daypart_spots, 0) AS DECIMAL(18,4)) AS off_daypart_spots,
+         CAST(COALESCE(sp.label_mismatch_spots, 0) AS DECIMAL(18,4)) AS label_mismatch_spots,
          CAST(i.usage_billed_units AS DECIMAL(18,4)) AS usage_billed_units,
          i.usage_billed_amt, COALESCE(i.fee_billed_amt, 0) AS fee_billed_amt, COALESCE(i.billed_total, 0) AS billed_total,
          COALESCE(i.n_usage_lines, 0) > 0 AS has_usage_invoice,
