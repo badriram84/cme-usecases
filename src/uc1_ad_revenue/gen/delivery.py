@@ -61,9 +61,13 @@ def _delivery_frames(cfg, rng, lms):
                                       "impressions": a1.reshape(-1),
                                       "clicks": clicks}))
         meas = split_int(lm["d3"], day1 * rng.uniform(0.99, 1.01, size=len(days)) + 1e-9)
+        if lm.get("post_gap"):                    # hard-mode plant: from day k on, 3P keeps only (1 - g) of the 1P count
+            k, g = lm["post_gap"]
+            meas[k:] = np.floor(day1[k:] * (1 - g)).astype(np.int64)
         if lm.get("outage"):                      # hard-mode decoy: the vendor was down, 3P kept only a share of those days
             o0, on, keep = lm["outage"]
             meas[o0:o0 + on] = (meas[o0:o0 + on] * keep).astype(np.int64)
+        lm["day1"], lm["day3"] = day1, meas      # per-day units the generator wrote: day-level truth is computed from these
         if lm.get("dup_file"):                    # noise: the 1P file was sent twice, same rows
             d1_parts.append(d1_parts[-1].copy())
         if lm.get("resend_v2"):                   # noise: a preliminary 3P file (version 1) was replaced by version 2

@@ -4,26 +4,8 @@
 -- Booked units for a month: spot lines pro-rate by flight days (days in month / flight days); impression lines
 -- commit the same units every flight month, so they pro-rate by the share of each month covered by the flight.
 -- 3P lines bill on measured impressions, or on measured minus IVT when ${billable_basis_3p} = measured_net_ivt (config/uc1/tolerance_bands.yaml).
+-- Contract terms and the day-level definition live in 15_day_terms.sql (mid-month amendments apply from their effective day).
 -- Rate maths: net_unit = gross_rate (per 1000 when cpm) x (1 - commission%).
-
-CREATE OR REPLACE TEMP VIEW l_flight_months AS
-SELECT o.order_line_id, m.ms,
-       datediff(least(o.end_date, last_day(m.ms)), greatest(o.start_date, m.ms)) + 1 AS overlap_days,
-       day(last_day(m.ms)) AS dim,
-       datediff(o.end_date, o.start_date) + 1 AS flight_days
-FROM ${catalog}.${schema}.silver_orders o
-LATERAL VIEW explode(sequence(trunc(o.start_date, 'MM'), trunc(o.end_date, 'MM'), INTERVAL 1 MONTH)) m AS ms;
-
--- Source hygiene. A 1P file sent twice carries identical rows: each placement-day counts once. A re-sent 3P file carries a higher
--- file_version: only the latest version of a vendor day counts.
-CREATE OR REPLACE TEMP VIEW l_d1p AS
-SELECT DISTINCT ad_server_line_id, `date`, placement_id, impressions, clicks FROM ${catalog}.${schema}.silver_delivery_1p;
-
-CREATE OR REPLACE TEMP VIEW l_d3p AS
-SELECT * EXCEPT (mv) FROM (
-  SELECT *, MAX(COALESCE(file_version, 1)) OVER (PARTITION BY ad_server_line_id, `date`, vendor) AS mv
-  FROM ${catalog}.${schema}.silver_verification_3p)
-WHERE COALESCE(file_version, 1) = mv;
 
 -- First party: placements are summed to line-day first, then to the month.
 CREATE OR REPLACE TEMP VIEW l_1p_month AS
@@ -64,20 +46,6 @@ SELECT matched_order_line_id AS order_line_id, trunc(period_start, 'MM') AS ms,
 FROM m_invoice_lines
 WHERE match_status = 'matched'
 GROUP BY matched_order_line_id, trunc(period_start, 'MM');
-
--- Contract terms in force for a month: the latest amendment per field effective on or before the first day of the month.
-CREATE OR REPLACE TEMP VIEW l_amend_latest AS
-SELECT f.order_line_id, f.ms, a.field, max_by(a.new_value, a.effective_date) AS new_value
-FROM l_flight_months f JOIN ${catalog}.${schema}.silver_io_amendment a ON a.order_line_id = f.order_line_id AND a.effective_date <= f.ms
-GROUP BY f.order_line_id, f.ms, a.field;
-
-CREATE OR REPLACE TEMP VIEW l_amend AS
-SELECT order_line_id, ms,
-       max(CASE WHEN field = 'billing_basis' THEN new_value END) AS basis,
-       CAST(max(CASE WHEN field = 'rate' THEN new_value END) AS DECIMAL(18,6)) AS gross_rate,
-       CAST(max(CASE WHEN field = 'commission' THEN new_value END) AS DECIMAL(9,6)) AS comm,
-       CAST(max(CASE WHEN field = 'booked_units' THEN new_value END) AS DECIMAL(18,4)) AS booked_total
-FROM l_amend_latest GROUP BY order_line_id, ms;
 
 -- Credit memos still standing: not themselves a reversal (re-bill) and not reversed by a later entry.
 CREATE OR REPLACE TEMP VIEW l_credit_active AS
@@ -145,15 +113,18 @@ WITH w AS (
   FROM l_flight_months f
 ),
 b AS (
-  SELECT o.order_id, o.order_line_id, o.ad_server_line_id, w.ms, o.channel, COALESCE(am.basis, o.billing_basis) AS billing_basis, o.guarantee_type,
-         o.unit_type, o.rate_type, COALESCE(am.gross_rate, o.gross_rate) AS gross_rate, COALESCE(am.comm, o.agency_commission_pct, 0) AS comm,
-         COALESCE(am.booked_total, o.booked_units) AS booked_total, o.cancelled_date, o.billing_cap_pct, o.bonus_units, o.cancelled_by, o.cancellation_notice_days AS notice_days, w.flight_days,
-         CAST(COALESCE(am.booked_total, o.booked_units) * CASE WHEN o.unit_type = 'spots' THEN w.overlap_days / w.flight_days
-                                    ELSE (w.overlap_days / w.dim) / w.frac_total END AS DECIMAL(18,4)) AS booked_units,
-         CAST(COALESCE(am.gross_rate, o.gross_rate) AS DOUBLE) / CASE WHEN o.rate_type = 'cpm' THEN 1000 ELSE 1 END
-           * (1 - COALESCE(am.comm, o.agency_commission_pct, 0) / 100) AS net_unit
+  -- Terms and units come from the day-level view (15_day_terms.sql). Where no term moves inside the month the month formulas below equal the
+  -- day sums and are kept; where one does (mid-month amendment) the day sums are used and the unit rate is the units-weighted one.
+  SELECT o.order_id, o.order_line_id, o.ad_server_line_id, w.ms, o.channel, dm.basis_eom AS billing_basis, o.guarantee_type,
+         o.unit_type, o.rate_type, dm.rate_eom AS gross_rate, dm.comm_eom AS comm,
+         dm.booked_total_eom AS booked_total, o.cancelled_date, o.billing_cap_pct, dm.bonus_avg AS bonus_units, o.cancelled_by, o.cancellation_notice_days AS notice_days, w.flight_days,
+         dm.terms_changed, dm.basis_units_sum, dm.booked_amt_raw, dm.served_amt_raw, dm.verified_amt_raw, dm.basis_amt_raw,
+         CAST(CASE WHEN dm.terms_changed THEN dm.booked_units_sum
+                   ELSE dm.booked_total_eom * CASE WHEN o.unit_type = 'spots' THEN w.overlap_days / w.flight_days
+                                                   ELSE (w.overlap_days / w.dim) / w.frac_total END END AS DECIMAL(18,4)) AS booked_units,
+         CASE WHEN dm.terms_changed THEN COALESCE(dm.basis_amt_raw / NULLIF(dm.basis_units_sum, 0), dm.net_unit_eom) ELSE dm.net_unit_eom END AS net_unit
   FROM w JOIN ${catalog}.${schema}.silver_orders o ON w.order_line_id = o.order_line_id
-  LEFT JOIN l_amend am ON w.order_line_id = am.order_line_id AND w.ms = am.ms
+  JOIN l_day_month dm ON w.order_line_id = dm.order_line_id AND w.ms = dm.ms
 ),
 u AS (
   SELECT b.*,
@@ -188,15 +159,17 @@ u AS (
   WHERE COALESCE(p1.served_units, d3.measured_units, sp.served_units) IS NOT NULL OR i.order_line_id IS NOT NULL
 )
 SELECT u.*,
-       CASE u.billing_basis WHEN '1p' THEN u.served_units
+       CASE WHEN u.terms_changed THEN u.basis_units_sum
+            ELSE CASE u.billing_basis WHEN '1p' THEN u.served_units
                             WHEN '3p' THEN u.measured_units - CASE WHEN '${billable_basis_3p}' = 'measured_net_ivt' THEN COALESCE(u.ivt_units, 0) ELSE 0 END
-                            ELSE u.booked_units END AS basis_units,
-       CAST(ROUND(u.booked_units * u.net_unit, 2) AS DECIMAL(18,2)) AS booked_amt,
-       CAST(ROUND(u.served_units * u.net_unit, 2) AS DECIMAL(18,2)) AS served_amt,
-       CAST(ROUND((u.measured_units - u.ivt_units) * u.net_unit, 2) AS DECIMAL(18,2)) AS verified_amt,
-       CAST(ROUND((CASE u.billing_basis WHEN '1p' THEN u.served_units
-                        WHEN '3p' THEN u.measured_units - CASE WHEN '${billable_basis_3p}' = 'measured_net_ivt' THEN COALESCE(u.ivt_units, 0) ELSE 0 END
-                        ELSE u.booked_units END) * u.net_unit, 2) AS DECIMAL(18,2)) AS basis_amt
+                            ELSE u.booked_units END END AS basis_units,
+       CAST(ROUND(CASE WHEN u.terms_changed THEN u.booked_amt_raw ELSE u.booked_units * u.net_unit END, 2) AS DECIMAL(18,2)) AS booked_amt,
+       CAST(ROUND(CASE WHEN u.terms_changed THEN u.served_amt_raw ELSE u.served_units * u.net_unit END, 2) AS DECIMAL(18,2)) AS served_amt,
+       CAST(ROUND(CASE WHEN u.terms_changed THEN u.verified_amt_raw ELSE (u.measured_units - u.ivt_units) * u.net_unit END, 2) AS DECIMAL(18,2)) AS verified_amt,
+       CAST(ROUND(CASE WHEN u.terms_changed THEN u.basis_amt_raw
+                       ELSE (CASE u.billing_basis WHEN '1p' THEN u.served_units
+                            WHEN '3p' THEN u.measured_units - CASE WHEN '${billable_basis_3p}' = 'measured_net_ivt' THEN COALESCE(u.ivt_units, 0) ELSE 0 END
+                            ELSE u.booked_units END) * u.net_unit END, 2) AS DECIMAL(18,2)) AS basis_amt
 FROM u;
 
 INSERT OVERWRITE ${catalog}.${schema}.gold_revenue_ledger

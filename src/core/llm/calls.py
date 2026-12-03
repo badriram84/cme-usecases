@@ -6,10 +6,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from core.llm import base
-from core.llm.tiers import est_cost, get_tier
+from core.llm.tiers import est_cost, est_dbu, get_tier
 
 LLM_CALLS_DDL = ("ts TIMESTAMP, feature STRING, tier STRING, model STRING, attempt INT, tokens_in INT, tokens_out INT, "
-                 "latency_ms INT, outcome STRING, est_cost DOUBLE, request_id STRING")
+                 "latency_ms INT, outcome STRING, est_cost DOUBLE, request_id STRING, est_dbu DOUBLE")
 LLM_CALLS_COLS = [c.split()[0] for c in LLM_CALLS_DDL.split(", ")]
 
 
@@ -39,16 +39,20 @@ class CallLog:
     def add(self, feature, tier, model, attempt, tokens_in, tokens_out, latency_ms, outcome, request_id=None):
         self.rows.append({"ts": datetime.now(timezone.utc).replace(tzinfo=None), "feature": feature, "tier": tier, "model": model,
                           "attempt": int(attempt), "tokens_in": int(tokens_in), "tokens_out": int(tokens_out), "latency_ms": int(latency_ms),
-                          "outcome": outcome, "est_cost": est_cost(self.cfg, model, tokens_in, tokens_out), "request_id": request_id})
+                          "outcome": outcome, "est_cost": est_cost(self.cfg, model, tokens_in, tokens_out), "request_id": request_id,
+                          "est_dbu": est_dbu(self.cfg, model, tokens_in, tokens_out)})
 
     def flush(self, spark, insert_sql: str, values: dict) -> int:
-        """Stage the rows as the temp view stg_llm_calls and run the use case's INSERT file (it casts est_cost to DECIMAL(18,6))."""
+        """Stage the rows as the temp view stg_llm_calls and run the use case's INSERT file. est_dbu is written only when the table has the
+        column (numbered ALTER not applied yet = column absent): the INSERT file takes ${est_dbu_col} / ${est_dbu_sel}, empty or filled here."""
         import pandas as pd
         from core.reader import to_spark_df
         from core.sqlrun import load_statements
         if not self.rows:
             return 0
         to_spark_df(spark, pd.DataFrame(self.rows, columns=LLM_CALLS_COLS), LLM_CALLS_DDL).createOrReplaceTempView("stg_llm_calls")
+        has = "est_dbu" in spark.table(f"{values['catalog']}.{values['schema']}.llm_calls").columns
+        values = {**values, "est_dbu_col": ", est_dbu" if has else "", "est_dbu_sel": ", CAST(est_dbu AS DECIMAL(18,6))" if has else ""}
         for stmt in load_statements(insert_sql, values):
             spark.sql(stmt)
         return len(self.rows)

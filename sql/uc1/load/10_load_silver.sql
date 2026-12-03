@@ -153,4 +153,4 @@ SELECT
 FROM stg_truth;
 
 INSERT OVERWRITE ${catalog}.${schema}.truth_decoys_planted
-SELECT decoy_id, order_line_id, CAST(invoice_period AS DATE), looks_like_code, why_legit FROM stg_decoys;
+SELECT decoy_id, order_line_id, CAST(invoice_period AS DATE), looks_like_code, why_legit, holdout FROM stg_decoys;

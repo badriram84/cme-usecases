@@ -106,7 +106,13 @@ def _l2_bonus(c, lms):
             break
         lm = group[int(c.rng.integers(len(group)))]
         bonus = int(round(lm["booked"] * float(c.rng.uniform(0.08, 0.20))))
-        _set_delivery(lm, lm["booked"] + bonus, lm["booked"])
+        # the over-delivery sits on the line's billing-basis count (bonus units are promised on that count): 1P lines get d1 = booked + bonus
+        if lm["line"]["billing_basis"] == "1p":
+            d1 = lm["booked"] + bonus
+            lm.update(d1=d1, d3=int(round(d1 * (1 - lm["u"]))), billed_units=lm["booked"])
+            _reprice(lm)
+        else:
+            _set_delivery(lm, lm["booked"] + bonus, lm["booked"])
         c.order_col(lm["line"]["order_line_id"], "bonus_units", float(bonus))
         for x in group:
             x["used"] = True
@@ -128,14 +134,15 @@ def _l1_amend_booked(c, lms):
             tail = group[pos:]
             if not all(c.ok_dig(x) for x in tail):
                 continue
-            cut = 0
+            # one cut ratio for the amendment: from its effective date the booked total is ratio x the old total, so every tail month's
+            # booked units are ratio x the old month booking (day-level terms, 15_day_terms.sql)
+            ratio = float(c.rng.uniform(0.55, 0.75))
             for x in tail:
-                new_booked = int(round(x["booked"] * float(c.rng.uniform(0.55, 0.75))))
-                cut += x["booked"] - new_booked
+                new_booked = x["booked"] * ratio
                 d3 = int(round(new_booked * float(c.rng.uniform(1.0, 1.03))))
                 _set_delivery(x, d3, int(round(d3 / (1 - x["u"]))) if l["billing_basis"] == "1p" else d3)
             old = int(l["booked_units"])
-            c.out["amend"].append((l["order_line_id"], tail[0]["ms"] - timedelta(days=5), "booked_units", str(old), str(old - cut)))
+            c.out["amend"].append((l["order_line_id"], tail[0]["ms"], "booked_units", str(old), str(int(round(old * ratio)))))
             for x in tail:
                 c.add("L1_amend_booked", "L1", x, "Delivery is short of the order's booked units, but an amendment reduced the booking before this month")
             done += len(tail)

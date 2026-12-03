@@ -33,6 +33,9 @@ variables:
   hard_mode:
     description: "UC1 hard-mode data and scoring: true or false (false = clean regression baseline)"
     default: "false"
+  holdout:
+    description: "UC1 hard mode only: true adds the held-out blind decoys (scored once in the holdout suite)"
+    default: "false"
   llm_small:
     description: Small LLM serving endpoint
     default: databricks-gpt-oss-20b

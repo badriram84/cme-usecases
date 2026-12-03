@@ -77,7 +77,7 @@ def _plant_decoys(cfg, lms) -> dict:
         return f"CM-{next_cm[0] - 1}"
 
     def amended_lines(kind, code, line_ok, tail_ok, apply, why):
-        """Amendment decoys: effective 5 days before the month, from the second flight month on; every later month of the line
+        """Amendment decoys: effective on the first day of the month, from the second flight month on; every later month of the line
         is billed on the amended term, so each is a decoy line-month."""
         done = 0
         for _, group in shuffled(list(by_line.items())):
@@ -88,7 +88,7 @@ def _plant_decoys(cfg, lms) -> dict:
             for pos in range(1, len(group)):
                 tail = group[pos:]
                 if all(tail_ok(x) for x in tail):
-                    apply(tail, tail[0]["ms"] - timedelta(days=5))
+                    apply(tail, tail[0]["ms"])   # effective on the first day of the tail: day-level terms would otherwise reach into the month before
                     for x in tail:
                         add(kind, code, x, why)
                     done += len(tail)

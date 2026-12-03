@@ -100,7 +100,7 @@ def test_policy_gives_up_after_all_steps_and_logs_endpoint_errors():
     assert [r["attempt"] for r in log.rows] == [1, 2, 3]
 
 
-def test_call_log_flush_stages_the_rows_and_runs_the_insert_file(monkeypatch, tmp_path):
+def test_call_log_flush_writes_est_dbu_only_when_the_column_exists(monkeypatch, tmp_path):
     import core.reader as reader
     got = {"sql": []}
 
@@ -110,11 +110,14 @@ def test_call_log_flush_stages_the_rows_and_runs_the_insert_file(monkeypatch, tm
 
     monkeypatch.setattr(reader, "to_spark_df", lambda spark, df, ddl: got.update(cols=list(df.columns), ddl=ddl) or _DF())
     f = tmp_path / "w.sql"
-    f.write_text("INSERT INTO ${catalog}.${schema}.llm_calls SELECT * FROM stg_llm_calls;", encoding="utf-8")
-    spark = SimpleNamespace(sql=lambda q: got["sql"].append(q))
-    log = llm.CallLog(llm.load_llm_config())
-    log.add("explain", "small", "m", 1, 10, 5, 12, "ok")
-    assert log.flush(spark, f, {"catalog": "c", "schema": "s"}) == 1
-    assert got["view"] == "stg_llm_calls" and got["sql"] == ["INSERT INTO c.s.llm_calls SELECT * FROM stg_llm_calls"]
-    assert got["cols"] == ["ts", "feature", "tier", "model", "attempt", "tokens_in", "tokens_out", "latency_ms", "outcome", "est_cost", "request_id"]
+    f.write_text("INSERT INTO ${catalog}.${schema}.llm_calls (a${est_dbu_col}) SELECT a${est_dbu_sel} FROM stg_llm_calls;", encoding="utf-8")
+    for cols, want in ((["ts", "est_dbu"], "INSERT INTO c.s.llm_calls (a, est_dbu) SELECT a, CAST(est_dbu AS DECIMAL(18,6)) FROM stg_llm_calls"),
+                       (["ts"], "INSERT INTO c.s.llm_calls (a) SELECT a FROM stg_llm_calls")):
+        got["sql"].clear()
+        spark = SimpleNamespace(sql=lambda q: got["sql"].append(q), table=lambda name: SimpleNamespace(columns=cols))
+        log = llm.CallLog(llm.load_llm_config())
+        log.add("explain", "small", "m", 1, 10, 5, 12, "ok")
+        assert log.flush(spark, f, {"catalog": "c", "schema": "s"}) == 1
+        assert got["view"] == "stg_llm_calls" and got["sql"] == [want]
+    assert got["cols"][-2:] == ["request_id", "est_dbu"]
     assert calls.LLM_CALLS_DDL.startswith("ts TIMESTAMP, feature STRING")

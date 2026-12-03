@@ -59,7 +59,7 @@ def run(spark, catalog: str, schema: str, mode: str, params: dict | None = None,
                  f"CAST(gap_amt AS DOUBLE) AS gap_amt, confidence FROM {fq}.gold_gap_findings")
     truth = q(f"SELECT order_line_id, CAST(invoice_period AS STRING) AS invoice_period, gap_code, "
               f"CAST(expected_gap_amt AS DOUBLE) AS expected_gap_amt, source FROM {fq}.truth_planted_gaps")
-    decoys = q(f"SELECT decoy_id, order_line_id, CAST(invoice_period AS STRING) AS invoice_period, looks_like_code "
+    decoys = q(f"SELECT decoy_id, order_line_id, CAST(invoice_period AS STRING) AS invoice_period, looks_like_code, COALESCE(holdout, false) AS holdout "
                f"FROM {fq}.truth_decoys_planted")
     ledger = q(f"SELECT order_line_id, CAST(invoice_period AS STRING) AS invoice_period, "
                f"CAST(billable_amt AS DOUBLE) AS billable_amt FROM {fq}.gold_revenue_ledger")

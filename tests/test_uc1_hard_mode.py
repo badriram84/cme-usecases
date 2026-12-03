@@ -34,10 +34,12 @@ def test_hard_adds_edge_band_gaps_only_on_top_of_clean(clean, hard):
     # Exact on every code, payments included: each generator module has its own random stream, so hard mode cannot shift clean draws.
     # Each double-gap line adds TWO truth rows (L1 and L11).
     planted = lambda f: int(((f["source"] == "planted")).sum())  # noqa: E731
-    assert planted(h) == planted(c) + hard.stats["edge_l3_planted"] + 2 * hard.stats["double_gap_l1_l11"]
+    extra = sum(hard.stats[k] for k in ("mid_month_rate_l11", "mid_month_basis_l4", "edge_l1", "edge_l11", "edge_underpaid"))
+    assert planted(h) == planted(c) + hard.stats["edge_l3_planted"] + 2 * hard.stats["double_gap_l1_l11"] + extra
+    assert all(hard.stats[k] > 0 for k in ("mid_month_rate_l11", "mid_month_basis_l4", "edge_l1", "edge_l11", "edge_underpaid"))
     by = lambda f: f[f["source"] == "planted"]["gap_code"].value_counts()  # noqa: E731
-    for code in ("overpaid", "underpaid"):
-        assert by(h).get(code, 0) == by(c).get(code, 0)
+    assert by(h).get("overpaid", 0) == by(c).get("overpaid", 0)
+    assert by(h).get("underpaid", 0) == by(c).get("underpaid", 0) + hard.stats["edge_underpaid"]
     edge = h[h["description"].str.contains("edge band")]
     assert len(edge) == hard.stats["edge_l3_planted"] and set(edge["gap_code"]) == {"L3"}
 
@@ -121,7 +123,10 @@ def test_hard_decoys_one_per_kind_clean_has_none(clean, hard):
     assert len(clean.decoys) == 0 and all(len(clean.tables[t]) == 0 for t in ("io_amendment", "fee_waiver", "credit_memo", "vendor_outage"))
     kinds = set(hard.decoys["decoy_id"].str.rsplit("-", n=1).str[0])
     assert {"L1_makegood", "L1_credit", "L3_higher", "L3_outage", "L4_amend", "L10_waiver", "L11_amend", "CM_rebill"} - {"L10_waiver"} <= kinds
+    # payment truth is invoice-level (keyed on the first line of the invoice) and fixed by the payments stream, so it can share a line-month
+    # with a line-level decoy; the line-level codes never do
     tf = hard.truth.to_frame()
+    tf = tf[~tf["gap_code"].isin(["overpaid", "underpaid"])]
     assert not set(zip(hard.decoys["order_line_id"], hard.decoys["invoice_period"])) & set(zip(tf["order_line_id"], tf["invoice_period"]))
     cm = hard.tables["credit_memo"]
     assert set(cm["reverses_credit_memo_id"].dropna()) <= set(cm["credit_memo_id"])
@@ -137,3 +142,13 @@ def test_line_ids_are_not_truncated_when_matching():
     rows = scoring.score_all(findings, truth, truth.iloc[:0].assign(looks_like_code=[]), ledger)
     g = next(r for r in rows if r["suite"] == "gaps" and r["code"] == "ALL" and r["truth_source"] == "all")
     assert (g["planted"], g["true_positives"]) == (2, 1)
+
+
+def test_holdout_decoys_have_their_own_suite_and_join_no_main_count():
+    findings, truth, decoys, ledger = _frames()
+    decoys = decoys.assign(decoy_id=["L3_x-001", "H_new_kind-001"], holdout=[False, True])
+    rows = scoring.score_all(findings, truth, decoys, ledger)
+    by = {(r["suite"], r["segment"]): r for r in rows}
+    assert by[("decoys", "ALL")]["planted"] == 1 and by[("decoys", "ALL")]["found"] == 1      # X is a holdout row in the frames: not counted here
+    assert (by[("holdout", "H_new_kind")]["planted"], by[("holdout", "H_new_kind")]["found"]) == (1, 0)  # Y ignored
+    assert by[("noise", None)]["found"] == 1                                                  # a finding on a holdout line-month is not noise either

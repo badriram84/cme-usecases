@@ -81,9 +81,11 @@ class Dataset:
     stats: dict = field(default_factory=dict)
 
 
-def load_gen_config(path=None, small: bool = False, hard_mode=None) -> dict:
+def load_gen_config(path=None, small: bool = False, hard_mode=None, holdout=None) -> dict:
     cfg = yaml.safe_load(Path(path or CONFIG_PATH).read_text(encoding="utf-8"))
     cfg["hard_mode"] = bool(cfg.get("hard_mode", False) if hard_mode is None else hard_mode)
+    if holdout is not None:
+        cfg.setdefault("hard", {}).setdefault("holdout", {})["enabled"] = bool(holdout)
     scale = cfg["small_scale"] if small else 1.0
     fixed = set(cfg.get("fixed", []))
     cfg["targets"] = {k: (v if k in fixed else max(1, int(round(v * scale))))

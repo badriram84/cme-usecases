@@ -41,11 +41,24 @@ def double_gap_l1_l11(cfg, rng, lms, truth, n):
     return {"double_gap_l1_l11": done}
 
 
+# One random stream per kind (seed + offset), so adding a kind never shifts another kind's draws.
+KIND_OFFSET = {"double_gap_l1_l11": 505, "mid_month_rate_l11": 506, "mid_month_basis_l4": 507, "edge_l1": 508, "edge_l11": 509}
+
+
+def finish_deferred(lms, truth) -> None:
+    """Truth that needs the written per-day delivery (day-level gaps): each plant leaves lm["finish"] callables, run after delivery."""
+    for lm in lms:
+        for fn in lm.get("finish", ()):
+            fn(truth)
+
+
 def plant_hard_gaps(cfg, lms, truth) -> dict:
     h = cfg["hard"]
-    rng = coregen.make_rng(int(cfg["seed"]) + 505)
     stats = {}
     for name in h["planted_kinds"]:
         n = max(1, int(round(h["planted_kind_count"] * cfg["scale"])))
-        stats.update(HARD_PLANTS[name](cfg, rng, lms, truth, n))
+        stats.update(HARD_PLANTS[name](cfg, coregen.make_rng(int(cfg["seed"]) + KIND_OFFSET[name]), lms, truth, n))
     return stats
+
+
+from uc1_ad_revenue.gen import planted_day, planted_edge  # noqa: E402,F401  (register the kinds)

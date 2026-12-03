@@ -19,7 +19,7 @@ from uc1_ad_revenue.gen.writer import TEMPLATES, ingest_set, write_all  # noqa: 
 LOAD_SQL = SRC.parent / "sql" / "uc1" / "load" / "10_load_silver.sql"
 DQ_SQL = SRC.parent / "sql" / "uc1" / "load" / "05_dq_checks.sql"
 TRUTH_DDL = "`order_line_id` STRING, `invoice_period` STRING, `gap_code` STRING, `expected_gap_amt` DOUBLE, `description` STRING, `source` STRING"
-DECOY_DDL = "`decoy_id` STRING, `order_line_id` STRING, `invoice_period` STRING, `looks_like_code` STRING, `why_legit` STRING"
+DECOY_DDL = "`decoy_id` STRING, `order_line_id` STRING, `invoice_period` STRING, `looks_like_code` STRING, `why_legit` STRING, `holdout` BOOLEAN"
 
 
 def run_dq_checks(spark, values: dict, path=DQ_SQL) -> None:
@@ -33,8 +33,8 @@ def run_dq_checks(spark, values: dict, path=DQ_SQL) -> None:
         raise SystemExit("silver data-quality check failed, nothing loaded: " + "; ".join(failed))
 
 
-def run(spark, catalog: str, schema: str, root: str, small: bool, config=None, hard_mode=None) -> dict:
-    ds = build_dataset(load_gen_config(config, small=small, hard_mode=hard_mode))
+def run(spark, catalog: str, schema: str, root: str, small: bool, config=None, hard_mode=None, holdout=None) -> dict:
+    ds = build_dataset(load_gen_config(config, small=small, hard_mode=hard_mode, holdout=holdout))
     print("generated:", ds.stats)
     write_all(ds, root)
     print(f"files written under {root}")
@@ -47,7 +47,7 @@ def run(spark, catalog: str, schema: str, root: str, small: bool, config=None, h
         reader.to_spark_df(spark, clean, ddl).createOrReplaceTempView(f"stg_{name}")
     reader.to_spark_df(spark, ds.truth.to_frame().astype({"invoice_period": str}), TRUTH_DDL) \
         .createOrReplaceTempView("stg_truth")
-    reader.to_spark_df(spark, ds.decoys.astype({"invoice_period": str}), DECOY_DDL).createOrReplaceTempView("stg_decoys")
+    reader.to_spark_df(spark, ds.decoys.astype({"invoice_period": str}).assign(holdout=ds.decoys["decoy_id"].str.startswith("H_")), DECOY_DDL).createOrReplaceTempView("stg_decoys")
     values = {"catalog": catalog, "schema": schema, "source_dir": f"{root.rstrip('/')}/standard"}
     run_dq_checks(spark, values)
     for stmt in load_statements(LOAD_SQL, values):
@@ -68,13 +68,16 @@ def main() -> None:
     p.add_argument("--small", action="store_true", help="same as --scale small")
     p.add_argument("--hard-mode", choices=["true", "false", "default"], default="default",
                    help="hard-mode data (noise, edge bands, decoys); default = hard_mode in config/uc1/gen.yaml")
+    p.add_argument("--holdout", choices=["true", "false", "default"], default="default",
+                   help="hard mode only: add the held-out blind decoys (decoys_holdout.py), scored once in the holdout suite")
     p.add_argument("--root", default=None, help="output root (default: the Volume root)")
     a = p.parse_args()
     from pyspark.sql import SparkSession
     spark = SparkSession.builder.getOrCreate()
     root = a.root or f"/Volumes/{a.catalog}/{a.schema}/{a.volume}/"
     run(spark, a.catalog, a.schema, root, a.small or a.scale == "small",
-        hard_mode=None if a.hard_mode == "default" else a.hard_mode == "true")
+        hard_mode=None if a.hard_mode == "default" else a.hard_mode == "true",
+        holdout=None if a.holdout == "default" else a.holdout == "true")
 
 
 if __name__ == "__main__":

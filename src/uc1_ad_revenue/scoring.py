@@ -45,11 +45,14 @@ def score_all(findings, truth, decoys, ledger) -> list[dict]:
     f = _n(findings.dropna(subset=["order_line_id"]).drop_duplicates(KEYS + ["gap_code"]))
     t = _n(truth)
     t["source"] = t["source"].fillna("planted")
-    d = _n(decoys)
+    d_all = _n(decoys)
+    # held-out decoys (written blind, scored once) are marked holdout: they join no main suite and no false-positive count; own "holdout" suite
+    hold = d_all["holdout"].fillna(False).astype(bool) if "holdout" in d_all.columns else pd.Series(False, index=d_all.index)
+    d, d_hold = d_all[~hold].copy(), d_all[hold].copy()
     planted, noise_t = t[t["source"] == "planted"], t[t["source"] == "noise"]
     f["_k"] = [tuple(map(str, r)) for r in f[KEYS + ["gap_code"]].values]
     all_k = set(f["_k"])
-    is_decoy = f["_k"].isin(_keys(d, "looks_like_code"))
+    is_decoy = f["_k"].isin(_keys(d_all, "looks_like_code"))
     f_plant = f[~is_decoy]                        # findings scored against all truth (planted + noise source)
 
     rows = []
@@ -97,8 +100,15 @@ def score_all(findings, truth, decoys, ledger) -> list[dict]:
             flagged = sum(tuple(map(str, r)) in all_k for r in dd[KEYS + ["looks_like_code"]].values)
             rows.append(_row("decoys", kind, dd["looks_like_code"].iloc[0], None, len(dd), flagged, flagged))
 
+    if len(d_hold):                                    # held-out decoys: share wrongly flagged per kind and overall (report only)
+        d_hold["kind"] = d_hold["decoy_id"].str.rsplit("-", n=1).str[0]
+        for kind in ["ALL", *sorted(set(d_hold["kind"]))]:
+            dd = d_hold if kind == "ALL" else d_hold[d_hold["kind"] == kind]
+            flagged = sum(tuple(map(str, r)) in all_k for r in dd[KEYS + ["looks_like_code"]].values)
+            rows.append(_row("holdout", kind, "ALL" if kind == "ALL" else dd["looks_like_code"].iloc[0], None, len(dd), flagged, flagged))
+
     # noise: findings on lines with no truth gap (planted or noise) and no decoy
-    truth_lines = _keys(t) | _keys(d)
+    truth_lines = _keys(t) | _keys(d_all)
     nz = f[[tuple(map(str, r)) not in truth_lines for r in f[KEYS].values]]
     rows.append(_row("noise", None, "ALL", None, 0, len(nz), 0, 0, pd.to_numeric(nz["gap_amt"]).sum()))
     for code, g in nz.groupby("gap_code"):

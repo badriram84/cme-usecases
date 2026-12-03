@@ -46,8 +46,15 @@ hard:
   noise_per_item: 10
   noise_types: [rounding_difference, month_end_next_day, third_party_resend_v2, first_party_file_twice, order_reference_drift]
   # Extra planted kinds (gen/planted_hard.py registry): lines with two gaps at once.
-  planted_kinds: [double_gap_l1_l11]
+  planted_kinds: [double_gap_l1_l11, mid_month_rate_l11, mid_month_basis_l4, edge_l1, edge_l11]
   planted_kind_count: 6
+  # Mid-month amendments the invoice ignores (planted_day.py). Day index k in the month (0-based) the amendment takes effect; rate_cut is a
+  # share of the rate; for the basis plant, 3P keeps (1 - g) of the 1P count from day k on (g kept low so the month-level 1P/3P gap stays under the L3 trigger).
+  mid_month: {day_min: 8, day_max: 19, rate_cut: [0.15, 0.30], basis_day_min: 14, basis_day_max: 19, basis_gap: [0.08, 0.12]}
+  # Gaps just past a band edge (planted_edge.py, payments_edge.py), fixed before any run. L1 shortfall percent of booked (past the 95% amber
+  # edge and the one-day guard); L11 rate cut percent (past the 0.5% green edge, and above the $1 tolerance); underpaid dollars (past the $1 tolerance).
+  edge: {l1_shortfall_pct: [4.0, 5.0], l11_rate_cut_pct: [0.6, 1.0], l11_min_gap_usd: 1.5, underpaid_usd: [1.05, 2.0],
+         underpaid_count: 6, underpaid_min_invoice_total: 300}
   second_vendor_pct: 15       # share of ad server lines measured by a second verification vendor (own outage windows)
   edge_l3_share: 0.03         # 1P/3P gap in edge_l3_band: real L3 gaps, planted
   edge_l3_band: [10.1, 11.0]
@@ -55,6 +62,9 @@ hard:
   decoys_per_item: 10
   # Blind decoys (gen/decoys_blind.py): legitimate look-alikes with evidence only in source rows. per_kind at full scale (scaled with
   # the data, minimum 1); `kinds` switches single kinds off (all on by default).
+  # Held-out decoys (gen/decoys_holdout.py): written blind by a separate agent, scored once in the holdout suite (never in the main decoy count).
+  # Off by default; the uc1_generate holdout parameter switches it on. per_kind at full scale (scaled, minimum 1).
+  holdout: {enabled: false, per_kind: 8}
   blind_decoys:
     enabled: true
     per_kind: 10
