@@ -212,7 +212,7 @@ def test_no_at_sign_in_config_uc5_or_resources():
     files = [f for f in _repo_files("config", "uc5") if f.suffix in (".yaml", ".yml", ".json", ".md", ".txt", ".sql", ".py")]
     assert files
     for f in files:
-        assert "@" not in f.read_text(encoding="utf-8", errors="ignore"), f"{f.relative_to(ROOT)} has an @"
+        assert not re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", f.read_text(encoding="utf-8", errors="ignore")), f"{f.relative_to(ROOT)} has an email address"   # decorators (@ttl_cache) are fine
     assert "@" not in (ROOT / "config/dev.yaml").read_text(encoding="utf-8")
 
 

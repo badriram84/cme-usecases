@@ -1,0 +1,75 @@
+resources:
+  apps:
+    uc5_studio:
+      name: cme-uc5-studio
+      description: "Manifest Studio: venue manifest edits, price recommendations and allotment (synthetic data)"
+      source_code_path: ../app
+      resources:
+        - name: warehouse
+          sql_warehouse:
+            id: ${var.warehouse_id}
+            permission: CAN_USE
+        - name: llm-small
+          serving_endpoint:
+            name: ${var.llm_small}
+            permission: CAN_QUERY
+        - name: llm-mid
+          serving_endpoint:
+            name: ${var.llm_mid}
+            permission: CAN_QUERY
+        - name: lakebase
+          postgres:
+            branch: projects/cme-studio/branches/production
+            database: projects/cme-studio/branches/production/databases/databricks-postgres
+            permission: CAN_CONNECT_AND_CREATE
+
+  jobs:
+    uc5_app_grants:
+      name: uc5_app_grants
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+              - "databricks-sdk>=0.171.0"
+              - "psycopg[binary]"
+      tasks:
+        - task_key: grants
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/uc5_venue_studio/jobs/app_grants.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${var.schema}
+              - --app-name
+              - cme-uc5-studio
+              - --user
+              - ${var.lakebase_user}
+
+    uc5_app_smoke:
+      name: uc5_app_smoke
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+              - pandas
+              - numpy
+              - "databricks-sdk>=0.171.0"
+              - "psycopg[binary]"
+              - openai
+              - httpx
+      tasks:
+        - task_key: smoke
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/uc5_venue_studio/jobs/app_smoke.py
+            parameters:
+              - --user
+              - ${var.lakebase_user}

@@ -12,7 +12,7 @@ sys.path.insert(0, str(SRC))
 
 from core import llm  # noqa: E402
 from uc5_venue_studio.db import migrate  # noqa: E402
-from uc5_venue_studio.jobs.llm_eval import explain_inputs  # noqa: E402
+from uc5_venue_studio.llm.card_inputs import explain_inputs  # noqa: E402
 from uc5_venue_studio.llm.edits import propose_edits, summarize_diff  # noqa: E402
 from uc5_venue_studio.manifest.integrity import seat_reference_violations  # noqa: E402
 from uc5_venue_studio.llm.explain import explain  # noqa: E402
