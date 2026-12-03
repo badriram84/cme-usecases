@@ -230,3 +230,4 @@ data/
 .claude/
 .vscode/
 scratch/
+uc1/out_*.json
