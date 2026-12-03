@@ -1,0 +1,8 @@
+command: ["streamlit", "run", "app.py", "--server.headless", "true"]
+env:
+  - name: DATABRICKS_WAREHOUSE_ID
+    valueFrom: warehouse
+  - name: LLM_SMALL
+    valueFrom: llm-small
+  - name: LLM_MID
+    valueFrom: llm-mid
