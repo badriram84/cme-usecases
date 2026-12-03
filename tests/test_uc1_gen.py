@@ -74,7 +74,7 @@ def test_normal_noise_and_planted_signals(small):
     d1 = small.tables["delivery_1p"].groupby("ad_server_line_id")["impressions"].sum().astype(float)
     d3 = small.tables["verification_3p"].groupby("ad_server_line_id")["measured_impressions"].sum().astype(float)
     gap = ((d1 - d3) / d1 * 100)
-    assert (gap > 0).all() and (gap < 8).mean() > 0.9   # most lines carry the 1-4% noise
+    assert (gap > 0).all() and (gap < 8).mean() > 0.85   # most lines carry the 1-4% noise; the rest are planted L3/L4 lines (53 lines at small scale, so the share moves with the stream)
     tf = small.truth.to_frame()
     inv = small.tables["invoices"]
     # L12: planted invoice lines have a missing or unknown order reference

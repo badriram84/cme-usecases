@@ -79,13 +79,23 @@ from uc1_ad_revenue.gen.invoices import (  # noqa: F401
 )
 
 
+# One independent random stream per generator module: seed + a fixed offset. Hard-mode plants, decoys and noise change the data the
+# later modules see, never how many draws an earlier module made, so clean-mode draws cannot shift. (Own-stream modules decoys,
+# decoys_blind, noise, noise_types use 101/202/303/404 and amend_plants 505.)
+STREAM_OFFSET = {"lines": 11, "special": 12, "line_months": 13, "planted": 14, "delivery": 15, "as_run": 16, "invoices": 17,
+                 "payments": 18}
+
+
+def stream(cfg: dict, module: str):
+    return coregen.make_rng(int(cfg["seed"]) + STREAM_OFFSET[module])
+
+
 def build_dataset(cfg: dict) -> Dataset:
-    rng = coregen.make_rng(int(cfg["seed"]))
-    months, agencies, advertisers, lines = _build_lines(cfg, rng)
-    _assign_special(cfg, rng, lines)
-    lms = _build_line_months(cfg, rng, months, lines)
+    months, agencies, advertisers, lines = _build_lines(cfg, stream(cfg, "lines"))
+    _assign_special(cfg, stream(cfg, "special"), lines)
+    lms = _build_line_months(cfg, stream(cfg, "line_months"), months, lines)
     truth = PlantedGaps()
-    _plant_all(cfg, rng, lms, truth)
+    _plant_all(cfg, stream(cfg, "planted"), lms, truth)
     hard_stats = _apply_hard(cfg, lms, truth) if cfg["hard_mode"] else {}
     if cfg["hard_mode"]:
         hard_stats.update(plant_hard_gaps(cfg, lms, truth))
@@ -96,10 +106,10 @@ def build_dataset(cfg: dict) -> Dataset:
     n_noise_truth = _noise_self_check(lms, truth)
 
     orders = _orders_frame(lines)
-    d1, d3 = _delivery_frames(cfg, rng, lms)
-    as_run, linear_mg = _as_run_frame(rng, lms)
-    inv, inv_meta = _invoice_frame(cfg, rng, lms)
-    pay = _payment_frame(cfg, rng, inv, inv_meta, truth)
+    d1, d3 = _delivery_frames(cfg, stream(cfg, "delivery"), lms)
+    as_run, linear_mg = _as_run_frame(stream(cfg, "as_run"), lms)
+    inv, inv_meta = _invoice_frame(cfg, stream(cfg, "invoices"), lms)
+    pay = _payment_frame(cfg, stream(cfg, "payments"), inv, inv_meta, truth)
     mgs = _makegoods_frame(lms, linear_mg, dec["mg"])
     tables = {"orders": orders, "delivery_1p": d1, "verification_3p": d3, "as_run": as_run,
               "invoices": inv, "payments": pay, "makegoods": mgs,
