@@ -108,7 +108,7 @@ def test_rules_and_transforms_never_read_truth():
 def test_no_email_in_config_uc1_or_resources():
     for base in ("config", "uc1", "uc5/resources", "resources"):
         for f in (ROOT / base).rglob("*"):
-            if f.is_file() and f.suffix in {".yml", ".yaml", ".sql", ".py", ".md", ".json"} and ".databricks" not in f.parts:
+            if f.is_file() and f.suffix in {".yml", ".yaml", ".sql", ".py", ".md", ".json"} and ".databricks" not in f.parts and not {"src", "config", "sql"} & set(f.relative_to(ROOT / base).parts[1:2]):   # vendored copies in app/ are git-ignored
                 assert "@" not in f.read_text(encoding="utf-8", errors="ignore"), f"@ found in {f.relative_to(ROOT)}"
 
 

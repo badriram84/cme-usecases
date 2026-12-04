@@ -38,7 +38,7 @@ DESC = {"gap_amount": "the money at stake for this case", "booked_units": "count
         "days_since_period_end": "days since the invoice month ended", "advertiser": "advertiser name", "line_id": "order line reference",
         "invoice_id": "invoice reference", "clause_id": "clause id", "section_ref": "section of the terms", "evidence_1": "first evidence row",
         "evidence_2": "second evidence row", "evidence_amount_1": "amount of the first evidence row", "evidence_amount_2": "amount of the second evidence row",
-        "months": "the invoice months this case covers", "makegood_status": "whether a makegood is scheduled (a phrase)", "makegood_deadline": "last day a makegood may run",
+        "months": "the invoice months this case covers", "n_months": "how many invoice months this case covers (a count)", "makegood_status": "whether a makegood is scheduled (a phrase)", "makegood_deadline": "last day a makegood may run",
         "booked_plus_bonus": "count of units booked (bonus included)", "billed_units": "count of units the invoices billed", "excess_units": "count of units billable but not billed",
         "controlling_count_name": "the count the order bills on (a phrase)", "count_1p": "count from the ad server", "count_3p": "count from the verification vendor",
         "pct_gap": "gap between the two counts, in percent", "basis_in_contract": "the count the order names for billing (a phrase)",
@@ -49,7 +49,7 @@ DESC = {"gap_amount": "the money at stake for this case", "booked_units": "count
         "invoice_ref_given": "order reference written on the invoice line", "likely_order_ref": "the order line this invoice most likely belongs to",
         "mapping_reason": "why the invoice line could not be matched (a phrase)", "difference": "dollar difference between billed and paid",
         "payment_terms_note": "the payment terms that apply (a sentence)"}
-FIGURES = ("gap_amount", "booked_units", "delivered_units", "short_units", "pct_delivered", "billed", "billable", "paid", "days_since_period_end",
+FIGURES = ("gap_amount", "n_months", "booked_units", "delivered_units", "short_units", "pct_delivered", "billed", "billable", "paid", "days_since_period_end",
            "evidence_amount_1", "evidence_amount_2", "booked_plus_bonus", "billed_units", "excess_units", "count_1p", "count_3p", "pct_gap",
            "spots_outside_window", "notice_days_required", "notice_days_given", "fee_amount", "rate_contract", "rate_invoiced", "commission_contract",
            "commission_invoiced", "difference")
@@ -60,7 +60,18 @@ def _ev(row) -> dict:
     return json.loads(e) if isinstance(e, str) and e else {}
 
 
-def build_card(rows: pd.DataFrame, evidence: pd.DataFrame | None = None, max_evidence: int = 2) -> dict:
+def month_table(rows: pd.DataFrame, month_facts: pd.DataFrame | None) -> list[dict]:
+    """Per-month facts of a multi-month case, formatted as text (period, booked, delivered, billed, billable, gap). Built in SQL (cards/30_month_facts.sql); code only formats."""
+    if month_facts is None or not len(month_facts):
+        return []
+    top = rows.iloc[0]
+    mf = month_facts[(month_facts["case_key"] == top["case_key"]) & (month_facts["gap_code"] == top["gap_code"])].sort_values("invoice_period")
+    m = lambda x: money(x) if pd.notna(x) else "n/a"  # noqa: E731
+    return [{"period": month_label(r.invoice_period), "booked": m(r.booked), "delivered": m(r.delivered), "billed": m(r.billed), "billable": m(r.billable), "gap": m(r.gap)}
+            for r in mf.itertuples()]
+
+
+def build_card(rows: pd.DataFrame, evidence: pd.DataFrame | None = None, max_evidence: int = 2, month_facts: pd.DataFrame | None = None) -> dict:
     """One card from the finding rows of one review case. The top-priority finding gives the facts; the case total gives gap_amount."""
     rows = rows.sort_values(["priority_score", "gap_amt"], ascending=False)
     top = rows.iloc[0]
@@ -72,6 +83,7 @@ def build_card(rows: pd.DataFrame, evidence: pd.DataFrame | None = None, max_evi
         vals["advertiser"] = top["advertiser_name"]
     if len(rows) > 1:
         vals["months"] = ", ".join(month_label(m) for m in sorted(rows["invoice_period"]))
+        vals["n_months"] = str(len(rows))
     for k, col in (("billed", "billed"), ("billable", "billable"), ("paid", "paid")):
         if pd.notna(top.get(col)):
             vals[k] = money(top[col])
@@ -110,15 +122,19 @@ def build_card(rows: pd.DataFrame, evidence: pd.DataFrame | None = None, max_evi
     return {"case_key": str(top["case_key"]), "rule_code": code, "rule_label": LABELS.get(code, code), "band": top["band"],
             "values": vals, "figures": figures, "descriptions": {k: DESC[k] for k in vals if k in DESC},
             "direction": DIRECTION.get(code, {}), "systems_disagree": SYSTEMS.get(code, []),
-            "evidence": rows_ev, "n_findings": int(len(rows)), "priority": float(rows["priority_score"].max()),
+            "evidence": rows_ev, "n_findings": int(len(rows)), "inferred_match": bool(code == "L12" and pd.notna(top.get("inferred_match")) and top.get("inferred_match")),
+            "month_table": month_table(rows, month_facts) if len(rows) > 1 else [],
+            "advertiser": top.get("advertiser_name") if isinstance(top.get("advertiser_name"), str) else None, "order_line_id": top["order_line_id"] if isinstance(top["order_line_id"], str) else None,
+            "invoice_id": top["invoice_id"] if isinstance(top.get("invoice_id"), str) else None, "invoice_period": str(top["invoice_period"])[:10], "age_days": int(top["age_days"]),
+            "gap_total": float(rows["gap_amt"].sum()), "recoverable_total": float(rows["recoverable_amt"].sum()), "priority": float(rows["priority_score"].max()),
             "recoverable": bool(top["band"] != "overpaid"),
             "clause": {"clause_id": cl["clause_id"], "section_ref": cl["section_ref"], "title": cl["clause_title"], "summary": cl["clause_summary"],
                        "makegood_first": bool(top.get("offers_makegood"))}}
 
 
-def build_cards(base: pd.DataFrame, evidence: pd.DataFrame | None = None) -> list[dict]:
+def build_cards(base: pd.DataFrame, evidence: pd.DataFrame | None = None, month_facts: pd.DataFrame | None = None) -> list[dict]:
     """Cards for every review case (case_key + gap_code), highest priority first."""
-    cards = [build_card(g, evidence) for _, g in base.groupby(["case_key", "gap_code"], sort=False)]
+    cards = [build_card(g, evidence, month_facts=month_facts) for _, g in base.groupby(["case_key", "gap_code"], sort=False)]
     return sorted(cards, key=lambda c: (-c["priority"], c["case_key"], c["rule_code"]))
 
 

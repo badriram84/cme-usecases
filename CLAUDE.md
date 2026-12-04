@@ -30,6 +30,8 @@ Two use cases on Databricks sharing one core library:
 
 - The IDE Databricks bundle panel works only when uc1/ or uc5/ is opened as its own folder; the repo root has no databricks.yml.
 - Truth comes from generator parameters, never from engine output; floors are set before a run.
+- App deploy (UC1 Review): `powershell -File scripts/deploy_uc1_app.ps1` (shared helper `scripts/lib/deploy_app.ps1`: vendors src/, config/ and sql/uc1 into uc1/app, `bundle deploy`, then `databricks apps deploy cme-uc1-review`). Order the first time: deploy script, `uc1_lakebase_setup` (migrations, schema `uc1`), `uc1_app_grants`, open the app's Diagnostics page, `uc1_app_smoke`. The app reads cases from Delta and keeps only state, decisions and draft versions in Lakebase (no sync step). Template explanation is the default (zero tokens); Rephrase and Draft are on demand. No decorators (`@`) in `uc1/` files: a test forbids `@` there.
+- Lakebase migrations for UC1: numbered files in `src/uc1_ad_revenue/db/migrations`, applied by `core/lakebase.py`; the app role gets INSERT-only on decisions/drafts/diagnostics and UPDATE only on `review_case_state` (`sql/uc1/app/*.sql`).
 
 - App deploy (UC5 Studio): `powershell -File scripts/deploy_uc5_app.ps1` (vendors src/ and config/ into uc5/app, `bundle deploy`, then `databricks apps deploy cme-uc5-studio`). `uc5_app_smoke` runs as the deploying user: Free Edition refuses `run_as` the app's service principal (403, needs servicePrincipal.user); a Diagnostics page in the app is the open alternative.
 

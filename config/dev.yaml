@@ -5,6 +5,7 @@ workspace:
 catalog: workspace
 uc1:
   schema: cme_uc1
+  lakebase_schema: uc1   # Postgres schema for the review app's state (migrations in src/uc1_ad_revenue/db/migrations)
   volume: raw
   volume_path: /Volumes/workspace/cme_uc1/raw
 uc5:

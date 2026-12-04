@@ -50,7 +50,9 @@ def extra_values(code: str, top, ev: dict, gap_amount: str, ef: dict | None = No
         if fe is not None and not pd.isna(fe):
             out["makegood_deadline"] = full_date(_date(fe) + timedelta(days=int(ef["params"]["makegood_window_days"])))
     elif code == "L2" and all(_has(ev, k) for k in ("booked_units", "billed_units", "billable_units")):
-        out.update(booked_plus_bonus=units(ev["booked_units"]), billed_units=units(ev["billed_units"]),
+        bonus = top.get("bonus_units")          # from the orders template (silver_orders.bonus_units); none = no bonus
+        bonus = 0.0 if bonus is None or pd.isna(bonus) else float(bonus)
+        out.update(booked_plus_bonus=units(float(ev["booked_units"]) + bonus), billed_units=units(ev["billed_units"]),
                    excess_units=units(max(float(ev["billable_units"]) - float(ev["billed_units"]), 0)))
     elif code == "L3" and _has(ev, "controlling_count"):
         out["controlling_count_name"] = basis("controlling_count")
