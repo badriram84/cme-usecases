@@ -1,4 +1,4 @@
-command: ["streamlit", "run", "app.py", "--server.headless", "true"]
+command: ["sh", "-c", "python diag_start.py & exec streamlit run app.py --server.headless true"]
 env:
   - name: DATABRICKS_WAREHOUSE_ID
     valueFrom: warehouse
@@ -6,3 +6,5 @@ env:
     valueFrom: llm-small
   - name: LLM_MID
     valueFrom: llm-mid
+  - name: CME_DIAG_ON_START      # 1 = run the Diagnostics steps once at startup as the app's identity (skipped if a startup run is under 6 hours old)
+    value: "1"

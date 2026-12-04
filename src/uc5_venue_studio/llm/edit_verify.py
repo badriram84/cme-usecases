@@ -1,5 +1,5 @@
 """Code verifies and normalizes what the model extracted; it never asks the model and never guesses. For each field of each op:
-  1. `source` must appear in the request (case and whitespace normalized);
+  1. `source` must appear in the request (source_match: case, punctuation, plural and possessive endings ignored, words in order);
   2. `value` must follow from `source`: section / row / seats appear in it, the reason maps through the synonym table, the party is named,
      the level number is there; a release date is computed here from the source words (the model's date value is ignored);
   3. values are normalized: rows upper-case, sections canonical.
@@ -14,6 +14,7 @@ from uc5_venue_studio.configs import load_edit_resolvers
 from uc5_venue_studio.llm import resolvers as R
 from uc5_venue_studio.llm.date_grammar import parse_date
 from uc5_venue_studio.llm.edit_schema import op_specs
+from uc5_venue_studio.llm.source_match import source_in_request
 
 _ACCESSIBLE = re.compile(r"\b(accessible|ada|wheelchair)\b", re.I)
 
@@ -82,6 +83,7 @@ VERIFIERS = {"section": _section, "row": _row, "seat_from": _seat, "seat_to": _s
 class Verified:
     edits: list = field(default_factory=list)       # typed edits for the engine (plain values)
     sourced: list = field(default_factory=list)     # the same ops with the source words, for display and audit
+    notes: list = field(default_factory=list)       # audit: a reason not in the synonym table became "other"; the source words are kept here
     missing: list = field(default_factory=list)     # (op index, field) required and not verified
     dropped: list = field(default_factory=list)     # (op index, field) optional and not verified (default used)
 
@@ -96,15 +98,18 @@ class Verified:
 
 
 def verify_ops(ops: list, request: str, today: dt.date, event_date: dt.date | None = None) -> Verified:
-    ctx, req, out, specs = {"today": today, "event_date": event_date}, squash(request), Verified(), op_specs()
+    ctx, out, specs = {"today": today, "event_date": event_date}, Verified(), op_specs()
     for i, op in enumerate(ops):
         required, optional = specs[op["op"]]
         edit, srcs = {"op": op["op"]}, {"op": op["op"]}
         for f in required + optional:
             raw = op.get(f)
             val = None
-            if isinstance(raw, dict) and squash(raw.get("source", "")) and squash(raw["source"]) in req:
+            if isinstance(raw, dict) and source_in_request(raw.get("source", ""), request):
                 val = VERIFIERS[f](raw.get("value"), raw["source"], ctx)
+                if val is None and f == "reason" and str(raw.get("value", "")).strip() and not R.reason_categories(raw["source"]):      # descriptive, not a safety field: "other", the words kept as a note
+                    val = "other"
+                    out.notes.append(f"op {i + 1} reason: {squash(raw['source'])}")
             if val is None:
                 (out.missing if f in required else out.dropped).append((i, f))
             else:
@@ -113,8 +118,9 @@ def verify_ops(ops: list, request: str, today: dt.date, event_date: dt.date | No
             full = {"section", "row", "seat_from", "seat_to"} <= edit.keys()
             if any(f in op and f not in edit for f in optional) or not ("party" in edit or full):
                 out.missing.append((i, "party_or_range"))
-        if "seat_from" in edit and "seat_to" in edit and edit["seat_from"] > edit["seat_to"]:      # a reversed range is not a range the request gave
-            out.missing += [(i, "seat_from"), (i, "seat_to")]
+        if "seat_from" in edit and "seat_to" in edit and edit["seat_from"] > edit["seat_to"]:      # 8-5 is the same seats as 5-8
+            edit["seat_from"], edit["seat_to"] = edit["seat_to"], edit["seat_from"]
+            srcs["seat_from"]["value"], srcs["seat_to"]["value"] = edit["seat_from"], edit["seat_to"]
         out.edits.append(edit)
         out.sourced.append(srcs)
     return out

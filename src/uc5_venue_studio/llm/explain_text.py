@@ -16,6 +16,7 @@ def _fmt(kind: str, v) -> str:
     return str(v)
 
 
+COMPARISON_WORDS = tuple(CFG["comparison_words"])      # this use case's comparing words (core.llm.comparison_errors is generic)
 FIGURES = [k for k, kind in CFG["placeholders"].items() if kind in ("money", "pct")]      # placeholders that carry a card number
 
 

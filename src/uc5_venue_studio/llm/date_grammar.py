@@ -2,13 +2,13 @@
 ever used. `parse_date(phrase, today, event_date)` -> date or None (unparseable: the tool asks). `date_candidates(text, ...)` -> every date
 the grammar finds in a request (used by the independent provenance re-check).
 Covered: until / till / til / through / by / before + weekday ("Friday", "next Friday"), tomorrow, end of week / month, event day (and the day
-before it), explicit dates (Dec 12, 12 Dec, December 12th, 12/12, 12/12/2026, 2026-12-12) and "for N days/weeks".
+before it), explicit dates (Dec 12, 12 Dec, December 12th, 12/12, 12/12/2026, 2026-12-12) and "for N days/weeks" ("for two weeks" or just "two weeks"; N may be a number word up to twenty).
 Choices (config/uc5/edit_resolvers.yaml `dates`): a bare weekday is its next occurrence after today; "next <weekday>" is that weekday in the
 following Mon-Sun week; "before X" is the day before X; the week ends on `week_end`; m/d is month first; a date without a year is its next occurrence."""
 import datetime as dt
 import re
 
-from core.llm.provenance import normalize
+from core.llm.provenance import _WORDS, normalize
 from uc5_venue_studio.configs import load_edit_resolvers
 
 _DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
@@ -18,6 +18,7 @@ _DAY = r"(\d{1,2})(?:st|nd|rd|th)?"
 _LEAD = r"(?:(until|till|til|through|by|before)\s+)?"
 _WD = "|".join(_DAYS)
 _UNITS = {"day": 1, "week": 7}
+_NUMWORDS = "|".join(w for w in _WORDS if w != "zero")
 
 
 def _cfg() -> dict:
@@ -68,7 +69,7 @@ def _rules(today: dt.date, event: dt.date | None):
          (rf"{_LEAD}tomorrow", lambda m: today + dt.timedelta(days=1)),
          (rf"{_LEAD}next ({_WD})", lambda m: _weekday_next_week(today, m[2].lower())),
          (rf"{_LEAD}({_WD})", lambda m: _weekday_after(today, m[2].lower())),
-         (rf"for (\d+|one|two|three|four|five|six|seven|a)\s+(day|week)s?", lambda m: today + dt.timedelta(days=(1 if m[1].lower() == "a" else _num(m[1])) * _UNITS[m[2].lower()]))]
+         (rf"(?:for\s+)?(\d+|{_NUMWORDS}|a)\s+(day|week)s?", lambda m: today + dt.timedelta(days=(1 if m[1].lower() == "a" else _num(m[1])) * _UNITS[m[2].lower()]))]
     if event:
         r = [(rf"{_LEAD}(?:the\s+)?day before (?:the\s+)?(?:event|show|game|concert)", lambda m: event - dt.timedelta(days=1)),
              (rf"{_LEAD}(?:the\s+)?(?:day of (?:the\s+)?(?:event|show|game|concert)|event day|event date|show day|show date)", lambda m: event)] + r

@@ -223,8 +223,10 @@ resources:
       name: uc5_llm_eval
       max_concurrent_runs: 1
       parameters:
-        - name: days_out
-          default: "${var.days_out}"
+        - name: sets
+          default: "dev,v1,v2"      # v3 is the gate set: --params sets=v3, only after the preconditions are met
+        - name: explain
+          default: "both"           # both = why-this-price at the gate day (config/uc5/explain.yaml) and the info day; none = edits only
       environments:
         - environment_key: default
           spec:
@@ -245,8 +247,10 @@ resources:
               - ${var.catalog}
               - --schema
               - ${var.schema}
-              - --days-out
-              - "{{job.parameters.days_out}}"
+              - --sets
+              - "{{job.parameters.sets}}"
+              - --explain
+              - "{{job.parameters.explain}}"
               - --llm-small
               - ${var.llm_small}
               - --llm-mid

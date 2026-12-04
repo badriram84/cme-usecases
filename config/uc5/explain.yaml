@@ -17,4 +17,7 @@ approval_line: "Recommendation only. Needs approval before any price change."
 banned_claims: [has been approved, is approved, final price, has been changed, guaranteed]
 # uc5_llm_eval: the explain gates are judged on the top n sections at gate_days_out (a decision day not used while the prompt was written);
 # the info day is reported for comparison only.
-eval: {top_n: 50, gate_days_out: 30, info_days_out: 14}
+# U5-4b.5: days_out 30 is now a known set (its fallback was broken down by reason); the gate is judged once on a fresh set, days_out 7. Gates unchanged.
+eval: {top_n: 50, gate_days_out: 7, info_days_out: 30}
+# A sentence with one of these words must carry a card figure placeholder (core.llm.comparison_errors takes the list; core stays generic).
+comparison_words: [higher, lower, above, below, behind, ahead, more, less, short, over]

@@ -14,8 +14,11 @@ reason_synonyms:
   sightline: [sightline, sight line, obstructed, obstruction, blocked view, view is blocked, view blocked, restricted view, limited view, partial view, lighting rig, light rig, lighting tower, rigging, pillar, support beam, scoreboard]
 # "other" / "(other)" names the category literally (not when it is just a word like "other seats").
 other_literal_not_before: [seat, seats, section, sections, row, rows, side, than, half, end, hold, holds, party, parties, team, sponsor, promoter, venue, artist]
-# Date grammar (llm/date_grammar.py): the model only quotes the words; code computes the date. Weekday for "end of week".
-dates: {week_end: sunday}
+# Date grammar (llm/date_grammar.py): the model only quotes the words; code computes the date. Weekday for "end of week" (business-week convention: Friday).
+dates: {week_end: friday}
+# A request with one of these verbs is an edit request: when the model returns no ops for it, mid is asked once more, and if that also returns
+# nothing the no_edit template question is asked (the refusal template is only for requests with none of them).
+edit_verbs: [hold, kill, release, move, change, unkill, drop, "bring back", "free up", reinstate, restore, unhold]
 # Questions come from code. A required field with no verified source gets its name here; one question lists every missing field.
 field_names:
   section: section (for example 116 or F2)
@@ -33,3 +36,4 @@ unclear_templates:
   no_edit: "Which edit do you mean? I can kill, unkill, hold or release seats, or move seats to a price level."
   other: "I could not turn that into an edit. Please say which seats and what should happen to them."
 price_template: "Prices cannot be changed here. Which seats should be killed, held or moved to which price level?"
+provenance_template: "I could not match the {fields} to your words. Please say it again, for example the section, row and seats."

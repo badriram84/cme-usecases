@@ -21,11 +21,14 @@ Example: "Hold 110 row D seats 5-8 for the sponsor until Friday." ->
 Example: "Release all team holds." -> [{"op":"release_hold","party":{"value":"team","source":"team holds"}}]
 Example: "Make the cheap seats half price." -> {"ops":[],"unclear":"out_of_scope"}"""
 
+RETRY_NOTE = "This request asks for an edit: return the ops (one op per edit, every field with its source words), not an empty list."
 SHAPE_NOTE = "A previous reply was rejected: {err}\nFix only the JSON shape; every field is {{\"value\": ..., \"source\": \"exact words\"}}."
 
 
-def build_messages(text: str, inventory: str, today: dt.date, error: str | None = None, event_date: dt.date | None = None) -> list[dict]:
+def build_messages(text: str, inventory: str, today: dt.date, error: str | None = None, event_date: dt.date | None = None, note: str | None = None) -> list[dict]:
     user = f"Today is {today.strftime('%A')} {today}.\n{inventory}\nRequest: {text}"
+    if note:
+        user += "\n" + note
     if error:
         user += "\n" + SHAPE_NOTE.format(err=error)
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]

@@ -122,7 +122,7 @@ def test_tier_selector_maps_small_and_mid_to_their_own_endpoints_with_no_slot_sw
         llm._check_tier("big")
 
 
-ALLOWED = {"streamlit", "pandas", "uuid", "ui", "services"}
+ALLOWED = {"streamlit", "pandas", "uuid", "ui", "services", "core"}      # core: the generic diagnostics runner only
 
 
 def test_pages_import_services_only_no_engine_internals():

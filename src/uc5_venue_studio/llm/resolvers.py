@@ -28,8 +28,7 @@ def levels(text: str) -> set[int]:
 
 def reason_values(text: str) -> set[str]:
     """What a kill reason may be for provenance: the named categories, or 'other' for any stated reason that is none of them."""
-    r = reason_categories(text)
-    return r if r else set()
+    return reason_categories(text) | {"other"}      # "other" is the fallback for a stated reason the table does not know (edit_verify keeps the words as a note)
 
 
 def status_values(text: str) -> set[str]:

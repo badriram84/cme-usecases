@@ -17,6 +17,7 @@ from uc5_venue_studio.llm import edit_prompt
 from uc5_venue_studio.llm.edit_schema import parse_reply
 from uc5_venue_studio.llm.edit_verify import verify_ops
 from uc5_venue_studio.llm.inventory import inventory_text
+from uc5_venue_studio.llm.resolvers import provenance_resolvers
 from uc5_venue_studio.manifest.checks import load_check_config
 from uc5_venue_studio.manifest.ops import apply_ops, validate_ops
 from uc5_venue_studio.manifest.store import MemoryStore
@@ -43,6 +44,7 @@ class EditProposal:
     sourced: list = field(default_factory=list)        # verified ops with the request words behind every field (display and audit)
     escalated: bool = False           # the small model failed the schema twice and mid answered
     tiers: list = field(default_factory=list)
+    notes: list = field(default_factory=list)          # audit: a reason not in the synonym table became "other" (its words), kept in the version note
     tokens_in_prompt: int = 0
     text: str = ""
 
@@ -71,6 +73,11 @@ def steps_for(tier: str) -> list:
     return [(tier, False), (tier, True)] + ([("mid", True)] if tier != "mid" else [])
 
 
+def _has_edit_verb(text: str, rcfg: dict) -> bool:
+    words = "|".join(r"\s+".join(re.escape(w) for w in v.split()) for v in rcfg["edit_verbs"])
+    return bool(re.search(r"\b(?:" + words + ")", text, re.I))
+
+
 def _clarify(question: str, **kw) -> EditProposal:
     return EditProposal("clarify", question=question, **kw)
 
@@ -93,16 +100,23 @@ def propose_edits(store, version_id, text: str, *, today: dt.date, llm_cfg: dict
 
     pol = llm.run_policy("edits", steps_for(tier), lambda err: edit_prompt.build_messages(text, inv, today, err, st.event_date), validate, llm_cfg, log,
                          client=client, request_id=request_id)
-    escalated = pol.ok and pol.tiers[-1] == "mid" and tier != "mid"
+    escalated, attempts, tiers = pol.ok and pol.tiers[-1] == "mid" and tier != "mid", pol.attempts, list(pol.tiers)
+    verb = _has_edit_verb(text, rcfg)
+    if pol.ok and not got["ops"] and verb:      # an edit verb and no ops: mid gets one more try with a short instruction to return the ops
+        pol2 = llm.run_policy("edits", [("mid", False)], lambda err: edit_prompt.build_messages(text, inv, today, None, st.event_date, edit_prompt.RETRY_NOTE),
+                              validate, llm_cfg, log, client=client, request_id=request_id)
+        escalated, attempts, tiers = True, attempts + pol2.attempts, tiers + list(pol2.tiers)
+        if not pol2.ok:
+            got.update(ops=[], unclear="no_edit")
     if not pol.ok:
         out = EditProposal("rephrase", reason=f"could not turn that into a valid edit ({pol.error or 'no reply'}); please rephrase")
-    elif not got["ops"]:
-        out = _clarify(rcfg["unclear_templates"].get(got["unclear"], rcfg["unclear_templates"]["other"]))
+    elif not got["ops"]:      # the refusal template is only for a request with no edit verb; otherwise the question
+        out = _clarify(rcfg["unclear_templates"]["no_edit"] if verb else rcfg["unclear_templates"].get(got["unclear"], rcfg["unclear_templates"]["other"]))
     else:
         out = _decide(store, version_id, text, got["ops"], st, today, check_cfg)
-    out.attempts, out.tiers, out.tokens_in_prompt, out.escalated, out.text = pol.attempts, pol.tiers, prompt_tokens, escalated, text
+    out.attempts, out.tiers, out.tokens_in_prompt, out.escalated, out.text = attempts, tiers, prompt_tokens, escalated, text
     if confirm and out.status == "preview":
-        res = apply_ops(store, version_id, out.edits, created_by=created_by, note=f"plain-English edit: {text[:200]}", cfg=check_cfg or load_check_config())
+        res = apply_ops(store, version_id, out.edits, created_by=created_by, note=f"plain-English edit: {text[:200]}" + "".join(f"; {n}" for n in out.notes), cfg=check_cfg or load_check_config())
         if res.rejected or res.version is None:     # cannot happen after a clean dry run on the same state; refuse rather than guess
             return EditProposal("blocked", edits=out.edits, reason="the edit no longer passes the checks", codes=sorted({c for r in res.rejected for c in r["codes"]}),
                                 attempts=out.attempts, tiers=out.tiers)
@@ -116,6 +130,10 @@ def _decide(store, version_id, text, ops, st, today, check_cfg) -> EditProposal:
     offered = [(i + 1, f) for i, f in v.missing if isinstance(ops[i].get(f), dict) or (f == "party_or_range" and any(k in ops[i] for k in ("party", "section", "row", "seat_from", "seat_to")))]
     if v.missing:
         return _clarify(v.question(), block="unverified" if offered else None, untraced=[f"op {i}: {f}" for i, f in offered], edits=[], sourced=v.sourced)
+    bad = llm.check_provenance(v.edits, text, provenance_resolvers(today, st.event_date))      # defence in depth: nothing untraceable is ever previewed or applied
+    if bad:
+        return _clarify(load_edit_resolvers()["provenance_template"].format(fields=", ".join(dict.fromkeys(b.field for b in bad))), block="provenance",
+                        untraced=[str(b) for b in bad], sourced=v.sourced)
     errs = validate_ops(v.edits)
     if errs:
         return EditProposal("rephrase", reason="; ".join(errs[:3]), edits=v.edits, sourced=v.sourced)
@@ -123,5 +141,5 @@ def _decide(store, version_id, text, ops, st, today, check_cfg) -> EditProposal:
     if res.rejected:      # a real conflict with the manifest (an unknown section or row is M5): final, never retried
         codes = sorted({c for r in res.rejected for c in r["codes"]})
         return EditProposal("blocked", edits=v.edits, codes=codes, sourced=v.sourced, reason="; ".join(f"op {r['index'] + 1}: " + ", ".join(r["reasons"]) for r in res.rejected))
-    return EditProposal("preview", edits=v.edits, sourced=v.sourced, diff=res.diff, diff_summary=summarize_diff(res.diff), warnings=res.warnings,
+    return EditProposal("preview", edits=v.edits, sourced=v.sourced, notes=v.notes, diff=res.diff, diff_summary=summarize_diff(res.diff), warnings=res.warnings,
                         codes=sorted({c for w in res.warnings for c in w["codes"]}))
