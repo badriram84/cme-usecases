@@ -123,7 +123,7 @@ def run(spark, catalog: str, schema: str, days_out: int | None = None, endpoints
     res = {n: timed(f"edits_{n}", len(g), lambda g=g: run_edits(g, state0, llm_cfg, log, client), log, phases) for n, g in gold.items()}
     shown, incons, dropped = {}, {}, {}
     for tag, d in ((("d_gate", days_out or ev["gate_days_out"]), ("d_info", ev["info_days_out"])) if explain_on else ()):
-        inputs = explain_inputs(spark, fq, d, ev["top_n"])
+        inputs = explain_inputs(spark, fq, d, ev["top_n"], ev["gate_offset"] if tag == "d_gate" else 0)
         shown[tag] = timed(f"explain_days_out_{d}", len(inputs), lambda i=inputs: run_explain(i, llm_cfg, log, client), log, phases)
         incons[tag] = [(x["event_id"], x["section"], card_consistency(x["card"])) for x in shown[tag] if card_consistency(x["card"])]
         dropped[tag] = len(inputs.dropped)
