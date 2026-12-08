@@ -18,6 +18,8 @@ def write_doc_pdfs(tables: dict, seed: int, root, cfg_path=DOCS_YAML, small: boo
     docs, plants, doc_rows, line_rows = build_docs(tables, cfg, seed)
     root = Path(root)
     (root / "pdf").mkdir(parents=True, exist_ok=True)
+    for old in (root / "pdf").glob("*-INV-*.pdf"):      # documents of an earlier run (other scale or mode) must not be read as this run's
+        old.unlink()
     (root / "truth").mkdir(parents=True, exist_ok=True)
     for d in docs:
         (root / "pdf" / d["file"]).write_bytes(render(d))
