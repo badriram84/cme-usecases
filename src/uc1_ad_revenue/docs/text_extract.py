@@ -48,11 +48,27 @@ def read_text(pdf: bytes) -> tuple[str, str]:
         return fallback_text(pdf), FALLBACK_LABEL + " (stdlib reader)"
 
 
-def parse_document_sql(spark, path: str) -> str | None:
-    """Text from ai_parse_document on the given Volume file, or None when the function is not usable here (the reason is printed by the caller)."""
-    q = (f"SELECT ai_parse_document(content) AS d FROM read_files('{path}', format => 'binaryFile')")
-    d = spark.sql(q).collect()[0]["d"]
-    if d is None:
-        return None
-    parts = d["document"]["elements"] if isinstance(d, dict) or hasattr(d, "__getitem__") else []
-    return "\n".join(str(e["content"]) for e in parts if e["content"])
+def _flatten(parsed: str) -> str:
+    """Text of an ai_parse_document result: element contents in order; table elements (HTML) become rows of cells separated by two spaces."""
+    import json
+    doc = json.loads(parsed)
+    if doc.get("error_status"):
+        return ""
+    out = []
+    for e in (doc.get("document") or {}).get("elements") or []:
+        c = e.get("content") or ""
+        if "<t" in c:
+            c = re.sub(r"</t[dh]>", "  ", c)
+            c = re.sub(r"</tr>", "\n", c)
+            c = re.sub(r"<[^>]+>", "", c)
+            c = "\n".join(x.strip() for x in c.split("\n") if x.strip())
+        if c.strip():
+            out.append(c.strip())
+    return "\n".join(out)
+
+
+def parse_documents_sql(spark, sql_file, folder: str, glob: str) -> dict:
+    """{file: text} from ai_parse_document over one Volume folder (one SQL query). Raises when the function is not usable here."""
+    from core.sqlrun import load_statements
+    rows = spark.sql(load_statements(sql_file, {"folder": folder, "glob": glob})[0]).collect()
+    return {r["file"]: _flatten(r["parsed"]) for r in rows}

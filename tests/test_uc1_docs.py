@@ -54,12 +54,13 @@ def test_number_date_normalisation_and_checks():
 def test_provenance_rejects_values_not_on_the_page():
     text = "Invoice: INV-1\nOrder ref: ORD-1\nPeriod 2027-01-01 2027-01-31\nTotal due: $5.00"
     v = prompt.validate_factory(text, "station")
-    good = {"header": {"invoice_id": "INV-1", "order_ref": "ORD-1", "period_start": "2027-01-01", "period_end": "2027-01-31", "total": "$5.00", "commission": None}, "lines": [["a", "b", "c", "d"]]}
+    good = {"h": ["INV-1", "ORD-1", "2027-01-01", "2027-01-31", "$5.00", None], "l": ["a|b|c|d"]}
     errs = v(good)
     assert any("line 1" in e and "provenance" in e for e in errs)
     assert not any("header" in e for e in errs)
-    bad = {**good, "header": {**good["header"], "total": "$5.01"}}
-    assert any("header.total" in e for e in v(bad))
+    assert any("shape" in e or "reply must" in e for e in v({"header": {}}))
+    bad = {**good, "h": ["INV-1", "ORD-1", "2027-01-01", "2027-01-31", "$5.01", None]}
+    assert any("header total" in e for e in v(bad))
 
 
 def _client(replies):
@@ -72,13 +73,12 @@ def _client(replies):
 
 def test_small_failure_escalates_once_to_mid_and_bad_documents_go_to_the_queue():
     text = "Invoice: INV-1\nOrder ref: ORD-1\nPeriod: 2027-01-01 to 2027-01-31\nSeller: x\nOrder line  Units  Rate  Amount\nORD-1-01  1,000  $10.00 CPM  $10.00\nTotal due: $10.00"
-    good = {"header": {"invoice_id": "INV-1", "order_ref": "ORD-1", "period_start": "2027-01-01", "period_end": "2027-01-31", "total": "$10.00", "commission": None},
-            "lines": [["ORD-1-01", "1,000", "$10.00", "$10.00"]]}
+    good = {"h": ["INV-1", "ORD-1", "2027-01-01", "2027-01-31", "$10.00", None], "l": ["ORD-1-01|1,000|$10.00|$10.00"]}
     cfg = llm.load_llm_config()
     log = llm.CallLog(cfg)
     r = parse.parse_document("a.pdf", text, cfg, log, CFG["extract"], client=_client(["not json", json.dumps(good)]))
     assert r["status"] == "parsed" and [x["tier"] for x in log.rows] == ["small", "mid"]
-    wrong_total = {**good, "header": {**good["header"], "total": "$99.00"}}
+    wrong_total = {**good, "h": ["INV-1", "ORD-1", "2027-01-01", "2027-01-31", "$99.00", None]}
     log = llm.CallLog(cfg)
     r = parse.parse_document("a.pdf", text.replace("Total due: $10.00", "Total due: $99.00"), cfg, log, CFG["extract"], client=_client([json.dumps(wrong_total)]))
     assert r["status"] == "review" and r["reason"] == "total_mismatch" and len(log.rows) == 1      # a document error does not escalate

@@ -13,7 +13,7 @@ def parse_document(file: str, text: str, llm_cfg: dict, log, docs_cfg: dict, cli
     out = {"file": file, "dtype": dtype, "tier": res.tiers[-1] if res.tiers else None, "attempts": res.attempts}
     if not res.ok:
         return {**out, "status": "review", "reason": "provenance_or_schema_failed", "detail": (res.error or "")[:300], "doc": None}
-    doc, bad = checks.check_document(res.parsed, dtype, docs_cfg)
+    doc, bad = checks.check_document(prompt.canon(res.parsed), dtype, docs_cfg)
     if bad:
         return {**out, "status": "review", "reason": bad[0], "detail": bad[1], "doc": None}
     return {**out, "status": "parsed", "reason": None, "detail": None, "doc": doc}

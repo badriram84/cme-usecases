@@ -13,6 +13,7 @@ gen:
   extra_spots: 2
   total_mismatch_usd: [75.0, 400.0]
 extract:
+  pdf_glob: "*-INV-*.pdf"   # the U1-4a.5 documents (older STN-nnnn.pdf samples in the same folder are not invoices in silver_invoices)
   path_order: [ai_parse_document, text_fallback]
   amount_tol: 0.01            # line amount = units x rate within this many dollars
   total_tol_per_line: 0.01    # line sum (less commission) = invoice total within this per line, plus this once

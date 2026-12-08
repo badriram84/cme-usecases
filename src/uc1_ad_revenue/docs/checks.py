@@ -9,10 +9,10 @@ def check_document(parsed: dict, dtype: str, cfg: dict):
     h, cols = parsed["header"], LINE_COLS[dtype]
     try:
         head = {"invoice_id": h["invoice_id"].strip(), "order_ref": h["order_ref"].strip(), "period_start": N.day(h["period_start"]), "period_end": N.day(h["period_end"]),
-                "total": N.number(h["total"]), "commission_pct": N.number(h["commission"]) if h.get("commission") else 0.0}
+                "total": N.number(h["total"]), "commission_pct": N.percent(h["commission"]) if h.get("commission") else 0.0}
         rows = []
         for i, raw in enumerate(parsed["lines"], 1):
-            r = dict(zip(cols, raw))
+            r = dict(zip(cols, [x.strip() for x in raw]))
             row = {"line_no": i, "source_text": " | ".join(raw), "rate": N.number(r["rate"])}
             if dtype == "station":
                 row.update(order_line_id=head["order_ref"], spot_id=r["spot_id"].strip(), air_ts=datetime.combine(N.day(r["air_date"]), N.clock(r["air_time"])), units=1.0, amount=row["rate"])

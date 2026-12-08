@@ -28,31 +28,25 @@ DDL = {"stg_docs": "doc_file STRING, doc_kind STRING, invoice_id STRING, order_r
 AI_PARSE = "ai_parse_document"
 
 
-def probe_ai_parse(spark, path: str) -> tuple[bool, str]:
-    """Is ai_parse_document usable here? (Recorded; when it is, the page text comes from it.)"""
+def read_texts(spark, root, files, glob) -> tuple[list, str]:
+    """[(text, path label)] per file: ai_parse_document when it returns text for every file, else the labelled fallback; and why."""
     try:
-        t = X.parse_document_sql(spark, path)
-        return (bool(t), "usable" if t else "returned no text")
+        by = X.parse_documents_sql(spark, SQL / "docs" / "05_parse_text.sql", f"{str(root).rstrip('/')}/pdf/", glob)
+        if files and all(by.get(f.name) for f in files):
+            return [(by[f.name], AI_PARSE) for f in files], "ai_parse_document usable"
+        why = f"ai_parse_document returned no text for {[f.name for f in files if not by.get(f.name)][:3]}"
     except Exception as e:  # noqa: BLE001
-        return False, f"{type(e).__name__}: {str(e)[:200]}"
-
-
-def page_text(spark, path: Path, use_ai: bool) -> tuple[str, str]:
-    if use_ai:
-        t = X.parse_document_sql(spark, str(path))
-        if t:
-            return t, AI_PARSE
-    return X.read_text(path.read_bytes())
+        why = f"ai_parse_document not usable: {type(e).__name__}: {str(e)[:200]}"
+    return [X.read_text(f.read_bytes()) for f in files], why
 
 
 def run(spark, catalog, schema, root, endpoints=None, client=None, workers=3, limit=None) -> dict:
     t0 = time.time()
     docs_cfg = yaml.safe_load(DOCS_YAML.read_text(encoding="utf-8"))["extract"]
     llm_cfg = llm.load_llm_config(endpoints=endpoints)
-    files = sorted(Path(root, "pdf").glob("*.pdf"))[:limit]
-    ok, why = probe_ai_parse(spark, str(files[0])) if files else (False, "no files")
-    print(f"READ PATH probe: ai_parse_document {'usable' if ok else 'NOT usable'} ({why})")
-    texts = [page_text(spark, f, ok) for f in files]
+    files = sorted(Path(root, "pdf").glob(docs_cfg["pdf_glob"]))[:limit]
+    texts, why = read_texts(spark, root, files, docs_cfg["pdf_glob"]) if limit is None else ([X.read_text(f.read_bytes()) for f in files], "limit run: fallback")
+    print(f"READ PATH: {why}")
     paths = sorted({p for _, p in texts})
     print(f"READ PATH used: {paths}")
     log = llm.CallLog(llm_cfg)

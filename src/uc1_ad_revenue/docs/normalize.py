@@ -32,3 +32,11 @@ def clock(raw: str):
 
 def squash(text: str) -> str:
     return re.sub(r"\s+", " ", text)
+
+
+def percent(raw: str) -> float:
+    """The percent in a copied commission string: '15%', '(0%)', '15% agency commission'."""
+    m = re.search(r"(\d+(?:\.\d+)?)\s*%", str(raw))
+    if not m:
+        raise ValueError(f"not a percent: {raw!r}")
+    return float(m.group(1))
