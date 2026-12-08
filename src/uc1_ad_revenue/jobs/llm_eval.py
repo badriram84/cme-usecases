@@ -96,7 +96,7 @@ def docs_suite(spark, catalog, schema, root) -> list[tuple]:
     fq = f"{catalog}.{schema}"
     q = lambda sql: spark.sql(sql).toPandas()  # noqa: E731
     calls = q(f"SELECT tier, tokens_in, tokens_out, latency_ms, CAST(est_dbu AS DOUBLE) AS est_dbu, CAST(est_cost AS DOUBLE) AS est_cost FROM {fq}.llm_calls "
-              f"WHERE feature = 'doc_parse' AND ts > (SELECT max(ts) FROM {fq}.llm_calls WHERE feature = 'doc_parse') - INTERVAL 2 HOURS").to_dict("records")
+              f"WHERE feature = 'doc_parse' AND ts > (SELECT max(ts) FROM {fq}.llm_calls WHERE feature = 'doc_parse') - INTERVAL 10 MINUTES").to_dict("records")
     r = DJ.judge(q(f"SELECT * FROM {fq}.truth_pdf_docs"), q(f"SELECT * FROM {fq}.truth_pdf_lines"),
                  q(f"SELECT doc_file, kind, invoice_id, order_line_id, invoice_period, expected_gap_amt, expect FROM {fq}.truth_pdf_planted"),
                  q(f"SELECT * FROM {fq}.silver_invoice_docs"), q(f"SELECT * FROM {fq}.silver_invoice_doc_lines"), q(f"SELECT * FROM {fq}.silver_doc_review_queue"),
