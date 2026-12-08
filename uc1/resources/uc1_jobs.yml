@@ -125,6 +125,36 @@ resources:
               - --job-run-id
               - "{{job.run_id}}"
 
+    uc1_doc_parse:
+      name: uc1_doc_parse
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+              - "databricks-sdk>=0.171.0"
+              - openai
+              - httpx
+      tasks:
+        - task_key: doc_parse
+          max_retries: 0
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/uc1_ad_revenue/jobs/doc_parse.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${var.schema}
+              - --volume
+              - raw
+              - --llm-small
+              - ${var.llm_small}
+              - --llm-mid
+              - ${var.llm_mid}
+
     uc1_llm_eval:
       name: uc1_llm_eval
       max_concurrent_runs: 1

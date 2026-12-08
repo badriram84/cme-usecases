@@ -7,6 +7,7 @@ import yaml
 from core import messy, reader
 from uc1_ad_revenue.gen.model import TABLES
 from uc1_ad_revenue.gen.pdfs import write_station_pdfs
+from uc1_ad_revenue.gen.pdf_writer import write_doc_pdfs
 
 PKG = Path(__file__).resolve().parents[1]
 TEMPLATES = PKG / "templates"
@@ -29,8 +30,9 @@ def write_all(ds, root) -> dict:
     truth_path = ds.truth.save(root / "truth" / "planted_gaps.csv")
     (root / "truth").mkdir(parents=True, exist_ok=True)
     ds.decoys.to_csv(root / "truth" / "decoys_planted.csv", index=False)
-    pdfs = write_station_pdfs(ds.station_invoices, root / "pdf")
-    return {"standard": std, "client_x": cx, "truth": truth_path, "pdfs": pdfs}
+    pdfs = write_station_pdfs(ds.station_invoices, root / "pdf_legacy")      # legacy STN-nnnn.pdf (kept for the older test)
+    docs = write_doc_pdfs(ds.tables, int(ds.cfg["seed"]), root, small=bool(ds.cfg.get("small")))
+    return {"standard": std, "client_x": cx, "truth": truth_path, "pdfs": pdfs, "docs": docs}
 
 
 def ingest_set(root, variant: str = "standard", tables=TABLES) -> dict:

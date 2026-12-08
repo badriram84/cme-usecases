@@ -30,6 +30,10 @@ def sql_files(sql_dir: Path = SQL_DIR) -> list[Path]:
     return [t / "10_match.sql", t / "12_day_sources.sql", t / "15_day_terms.sql", t / "20_ledger.sql", *sorted((sql_dir / "rules").glob("*.sql")), t / "30_priority.sql"]
 
 
+def load_docs_cfg() -> dict:
+    return yaml.safe_load((ROOT / "config" / "uc1" / "docs.yaml").read_text(encoding="utf-8"))
+
+
 def band_params(path: Path = BANDS_YAML) -> dict:
     """Threshold parameters for the SQL, taken from the tolerance bands file (nothing is hard-coded in the SQL)."""
     cfg = load_rules(path)
@@ -46,6 +50,7 @@ def band_params(path: Path = BANDS_YAML) -> dict:
         "billed_green_max_pct": t["billed_vs_billable"].green.max,
         "billed_green_abs_max": t["billed_vs_billable"].green.abs_max,
         "billed_amber_max_pct": t["billed_vs_billable"].amber.max,
+        "doc_rate_tol": load_docs_cfg()["extract"]["rate_match_tol"],
         "paid_overpaid_below": t["paid_vs_billed"].overpaid_if_below,
         "paid_amber_max_pct": t["paid_vs_billed"].amber.max,
         "paid_red_days": t["paid_vs_billed"].red_if_days_at_least,

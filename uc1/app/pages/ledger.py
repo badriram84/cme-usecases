@@ -12,3 +12,8 @@ for col, key, title in ((a, "rule_code", "Recoverable $ by rule code"), (b, "adv
     col.markdown(f"**{title}**")
     d = cases.recoverable_by(q, key)
     col.dataframe(d, hide_index=True, column_config={"recoverable": st.column_config.NumberColumn(format="$%.2f"), "gap": st.column_config.NumberColumn(format="$%.2f")})
+dq = cases.doc_queue()
+st.markdown("**Doc review queue** (invoice PDFs that failed a check; never findings)")
+st.metric("PDFs waiting for review", int(dq["n"].sum()) if len(dq) else 0)
+if len(dq):
+    st.dataframe(dq, hide_index=True)

@@ -25,7 +25,7 @@ def test_grants_are_least_privilege():
     upd = [l for l in pg.splitlines() if "UPDATE" in l]
     assert len(upd) == 1 and "review_case_state" in upd[0]
     assert re.search(r"SELECT, MODIFY ON TABLE \S+\.llm_calls", uc)
-    assert len(load_statements(ROOT / "sql/uc1/app/10_uc_grants.sql", {"catalog": "c", "schema": "s", "principal": "`x`"})) == 11
+    assert len(load_statements(ROOT / "sql/uc1/app/10_uc_grants.sql", {"catalog": "c", "schema": "s", "principal": "`x`"})) == 13
 
 
 def test_step_runner_records_and_survives_failures():

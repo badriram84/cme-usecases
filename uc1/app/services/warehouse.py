@@ -42,6 +42,14 @@ def ledger_summary() -> pd.DataFrame:
     return run_file("app", "40_ledger_summary.sql")
 
 
+def doc_queue() -> pd.DataFrame:
+    return run_file("app", "70_doc_queue.sql")
+
+
+def l13_pdf_lines(order_line_id: str, invoice_period: str, rate_tol: float) -> pd.DataFrame:
+    return run_file("app", "80_l13_pdf_lines.sql", {"order_line_id": order_line_id.replace("'", "''"), "invoice_period": invoice_period[:10], "rate_tol": rate_tol})
+
+
 def usage_totals() -> pd.DataFrame:
     return run_file("app", "50_usage.sql")
 
@@ -65,3 +73,4 @@ def insert_llm_calls(rows: list[dict]) -> int:
 case_base = ttl_cache("wh.case_base", 120)(case_base)
 month_facts = ttl_cache("wh.month_facts", 120)(month_facts)
 ledger_summary = ttl_cache("wh.ledger", 120)(ledger_summary)
+doc_queue = ttl_cache("wh.doc_queue", 120)(doc_queue)

@@ -9,7 +9,7 @@ st.write("Runs the smoke steps as this app's own identity (its service principal
 if st.button("Run diagnostics", type="primary"):
     who = ui.user()
     run_steps, ctx, run = steps.build("app", None)
-    with st.spinner("Running 9 steps..."):
+    with st.spinner(f"Running {len(run_steps)} steps..."):
         res = app_diag.run_steps(run_steps, who="app", run_id=run, record=lakebase.diag_recorder(), log=lambda *_: None)
     timings = steps.page_timings(ctx) if "top" in ctx else []
     ok = sum(r["ok"] for r in res)

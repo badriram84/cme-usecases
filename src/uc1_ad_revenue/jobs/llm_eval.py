@@ -35,6 +35,7 @@ def load_inputs(spark, catalog, schema):
     spark.sql(f"INSERT OVERWRITE {catalog}.{schema}.ref_clause_library SELECT * FROM stg_clauses")
     one = lambda f: spark.sql(load_statements(SQL / "cards" / f, values)[0]).toPandas()  # noqa: E731
     base, evidence = one("10_case_base.sql"), one("20_evidence_rows.sql")
+    base = base[base["gap_code"] != "L13"].reset_index(drop=True)      # PDF cases are shown in the app, not part of the U1-4a explainer sets
     truth = spark.sql(f"SELECT order_line_id, CAST(invoice_period AS STRING) AS invoice_period, gap_code, invoice_id FROM {catalog}.{schema}.truth_planted_gaps "
                       f"WHERE source = 'planted'").toPandas()
     return base, evidence, truth, clauses
@@ -89,6 +90,24 @@ def show(r, kind):
     print("SHOWN", o.get("text"))
 
 
+def docs_suite(spark, catalog, schema, root) -> list[tuple]:
+    """Judge the invoice-PDF reading (done by uc1_doc_parse) against the generator truth; print the report; return eval_results rows."""
+    from uc1_ad_revenue.docs import judge as DJ
+    fq = f"{catalog}.{schema}"
+    q = lambda sql: spark.sql(sql).toPandas()  # noqa: E731
+    calls = q(f"SELECT tier, tokens_in, tokens_out, latency_ms, CAST(est_dbu AS DOUBLE) AS est_dbu, CAST(est_cost AS DOUBLE) AS est_cost FROM {fq}.llm_calls "
+              f"WHERE feature = 'doc_parse' AND ts > (SELECT max(ts) FROM {fq}.llm_calls WHERE feature = 'doc_parse') - INTERVAL 10 MINUTES").to_dict("records")
+    r = DJ.judge(q(f"SELECT * FROM {fq}.truth_pdf_docs"), q(f"SELECT * FROM {fq}.truth_pdf_lines"),
+                 q(f"SELECT doc_file, kind, invoice_id, order_line_id, invoice_period, expected_gap_amt, expect FROM {fq}.truth_pdf_planted"),
+                 q(f"SELECT * FROM {fq}.silver_invoice_docs"), q(f"SELECT * FROM {fq}.silver_invoice_doc_lines"), q(f"SELECT * FROM {fq}.silver_doc_review_queue"),
+                 q(f"SELECT evidence FROM {fq}.gold_gap_findings WHERE gap_code = 'L13'"), calls, Path(root) / "pdf")
+    print("DOCS accuracy", json.dumps(r["acc"], default=str))
+    print("DOCS queue reasons", json.dumps(r["queue_reasons"]), "| unexpected in queue:", r["acc"]["queued_unexpected"])
+    print("DOCS usage", json.dumps(r["usage"]))
+    print("DOCS gates", json.dumps(r["gates"]), "-> ALL MET" if r["all_met"] else "-> MISSED", f"(findings from queued docs {r['from_queued']}, provenance failures {r['prov_bad']})")
+    return r["rows"]
+
+
 def run(spark, catalog, schema, endpoints=None, client=None, which: str = "both") -> bool:
     t0 = time.time()
     cfg = load_explain_config()
@@ -119,6 +138,8 @@ def run(spark, catalog, schema, endpoints=None, client=None, which: str = "both"
             c = resolved[d["id"]]
             print(f"DEV {d['id']} {d['code']} expect gap {d['expected_gap_amt']:.2f} {d['clause_id']} | " + ("UNRESOLVED" if not c else
                   f"case code {c['rule_code']} gap {c['values']['gap_amount']} clause {c['clause']['clause_id']}"))
+    if which in ("both", "gate"):
+        rows += docs_suite(spark, catalog, schema, f"/Volumes/{catalog}/{schema}/raw/")
     spark.createDataFrame(rows, STAGE_DDL).createOrReplaceTempView("stg_eval")
     for stmt in load_statements(SQL / "score" / "10_write_eval.sql", {"catalog": catalog, "schema": schema}):
         spark.sql(stmt)

@@ -50,6 +50,18 @@ else:
         st.caption("Template explanation (no LLM, no tokens).")
 st.success(tpl["next_step"])
 
+if c["rule_code"] == "L13":
+    st.markdown("**Invoice PDF against the billing system and the as-run log**")
+    side = cases.l13_side_by_side(c)
+    if side.empty:
+        st.warning("No trusted PDF lines found for this case.")
+    else:
+        left, right = st.columns(2)
+        left.markdown(f"**On the PDF** ({side['doc_file'].iloc[0]})")
+        left.dataframe(side[["line_no", "source_text", "pdf_rate"]], hide_index=True)
+        right.markdown("**In our records**")
+        right.dataframe(side[["invoice_line_id", "billing_rate", "billing_units", "as_run_rows", "differs"]], hide_index=True)
+
 cl = c["clause"]
 st.markdown(f"**Clause {cl['clause_id']}, {cl['section_ref']}: {cl['title']}**")
 st.write(cl["summary"])

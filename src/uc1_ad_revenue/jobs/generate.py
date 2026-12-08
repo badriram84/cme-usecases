@@ -33,6 +33,25 @@ def run_dq_checks(spark, values: dict, path=DQ_SQL) -> None:
         raise SystemExit("silver data-quality check failed, nothing loaded: " + "; ".join(failed))
 
 
+PDF_TRUTH = {"pdf_planted": "file STRING, kind STRING, invoice_id STRING, order_line_id STRING, invoice_period STRING, expected_gap_amt DOUBLE, expect STRING, note STRING",
+             "pdf_docs": "file STRING, kind STRING, layout STRING, invoice_id STRING, order_ref STRING, period_start STRING, period_end STRING, total DOUBLE, n_lines INT",
+             "pdf_lines": "file STRING, line_no INT, order_line_id STRING, spot_id STRING, air_ts STRING, units DOUBLE, rate DOUBLE, amount DOUBLE, source_kind STRING"}
+
+
+def load_pdf_truth(spark, root: str, values: dict) -> None:
+    """truth/pdf_*.csv (written with the PDFs) into truth_pdf_* tables (U1-4a.5)."""
+    import pandas as pd
+    for name, ddl in PDF_TRUTH.items():
+        df = pd.read_csv(Path(root) / "truth" / f"{name}.csv", dtype=str, keep_default_na=False).replace({"": None})
+        for col in ddl.split(", "):
+            c, typ = col.split()
+            if typ in ("DOUBLE", "INT"):
+                df[c] = pd.to_numeric(df[c])
+        reader.to_spark_df(spark, df, ddl).createOrReplaceTempView(f"stg_{name}")
+    for stmt in load_statements(SRC.parent / "sql" / "uc1" / "load" / "20_load_pdf_truth.sql", values):
+        spark.sql(stmt)
+
+
 def run(spark, catalog: str, schema: str, root: str, small: bool, config=None, hard_mode=None, holdout=None) -> dict:
     ds = build_dataset(load_gen_config(config, small=small, hard_mode=hard_mode, holdout=holdout))
     print("generated:", ds.stats)
@@ -52,6 +71,7 @@ def run(spark, catalog: str, schema: str, root: str, small: bool, config=None, h
     run_dq_checks(spark, values)
     for stmt in load_statements(LOAD_SQL, values):
         spark.sql(stmt)
+    load_pdf_truth(spark, root, values)
     counts = {}
     for t in [f"silver_{n}" for n in TABLES] + ["truth_planted_gaps", "truth_decoys_planted"]:
         counts[t] = spark.sql(f"SELECT COUNT(*) AS n FROM {catalog}.{schema}.{t}").collect()[0]["n"]

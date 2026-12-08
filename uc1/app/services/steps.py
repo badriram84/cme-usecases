@@ -27,6 +27,19 @@ def build(who: str, run: str | None = None):
             raise RuntimeError("card is missing its clause or gap amount")
         return f"{c['rule_code']} {c['band']}, {c['n_findings']} month(s), {len(c['evidence'])} evidence rows, clause {c['clause']['clause_id']}"
 
+    def s_l13():
+        q = ctx["q"]
+        rows = q[q["rule_code"] == "L13"]
+        if rows.empty:
+            raise RuntimeError("no L13 case in the queue (run uc1_doc_parse, then uc1_build)")
+        c = cases.card(rows.iloc[0]["case_id"])
+        side = cases.l13_side_by_side(c)
+        if side.empty or not (side["differs"] != "").any():
+            raise RuntimeError("L13 case has no differing PDF line to show")
+        r = side[side["differs"] != ""].iloc[0]
+        ctx["l13"] = c
+        return f"{c['case_id']} {c['band']} gap {c['values']['gap_amount']}: {len(side)} PDF line(s) from {r.doc_file}, line {int(r.line_no)} differs ({r.differs}), source '{str(r.source_text)[:50]}'"
+
     def s_template():
         t = cases.template(ctx["card"])
         bad = {k: v for k, v in E.check_shown(t["text"] + " " + t["next_step"], ctx["card"], load_explain_config(), load_clauses()).items() if v}
@@ -75,7 +88,7 @@ def build(who: str, run: str | None = None):
             raise RuntimeError(f"llm_calls has {c['n']} rows for {run}, expected {len(ctx['rows'])}")
         return f"{c['n']} llm_calls rows, tokens in {c['tokens_in']} out {c['tokens_out']}, est_dbu {c['est_dbu']:.6f}, est_cost ${c['est_cost']:.6f}"
 
-    steps = [("load the queue", s_queue), ("open the top case", s_open), ("render the template explanation", s_template), ("Rephrase once", s_rephrase),
+    steps = [("load the queue", s_queue), ("open the top case", s_open), ("open one L13 (PDF) case", s_l13), ("render the template explanation", s_template), ("Rephrase once", s_rephrase),
              ("generate one draft", s_draft), ("save an edited draft version", s_edit), ("record a decision", s_decide), ("load the ledger summary", s_ledger),
              ("confirm llm_calls rows", s_calls)]
     return steps, ctx, run

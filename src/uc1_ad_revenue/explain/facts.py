@@ -89,6 +89,13 @@ def extra_values(code: str, top, ev: dict, gap_amount: str, ef: dict | None = No
         out["mapping_reason"] = lab["mapping_reason"].get(str(ev.get("reason")), str(ev.get("reason", "unmatched")).replace("_", " "))
         if isinstance(top.get("order_line_id"), str) and top.get("order_line_id"):
             out["likely_order_ref"] = top["order_line_id"]
+    elif code == "L13":
+        if ev.get("doc_file"):
+            out["pdf_doc"] = str(ev["doc_file"])
+        if _has(ev, "pdf_rate") and _has(ev, "rate_used"):
+            out["pdf_rate"], out["billing_rate"] = rate(ev["pdf_rate"]), rate(ev["rate_used"])
+        issues = [x for x in (("rate differs from billing" if _has(ev, "pdf_rate") else ""), (f"{int(ev['unmatched_spots'])} spot(s) not in the as-run log" if _has(ev, "unmatched_spots") else "")) if x]
+        out["pdf_issue"] = " and ".join(issues)
     elif code in ("underpaid", "overpaid"):
         out["difference"] = gap_amount
         out["payment_terms_note"] = lab["payment_terms_note"][code]
