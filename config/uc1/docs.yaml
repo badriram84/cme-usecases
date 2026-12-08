@@ -19,4 +19,5 @@ extract:
   total_tol_per_line: 0.01    # line sum (less commission) = invoice total within this per line, plus this once
   rate_match_tol: 0.01        # L13: rate difference below this is not a mismatch
   max_page_chars: 6000
+  parts: {station: [h, l], digital: [all]}   # LLM calls per document type: station = a header call and a lines call
   tier_steps: [small, mid]    # mid only as the one escalation when small fails the schema or provenance

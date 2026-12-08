@@ -11,7 +11,8 @@ def render(doc: dict, f: dict) -> bytes:
     p.text(54, f"Order ref: {doc['order_ref']}"); p.skip(13)
     p.text(54, f"Period: {fmt_date(doc['period_start'], f['date'])} to {fmt_date(doc['period_end'], f['date'])}"); p.skip(13)
     p.text(54, f"Seller: {doc['seller']} (synthetic)"); p.skip(13)
-    p.text(54, f"Advertiser: {doc['advertiser']}"); p.skip(22)
+    p.text(54, f"Advertiser: {doc['advertiser']}"); p.skip(13)
+    p.text(54, f"Total due: {money(doc['total'], f['money'])}", 10, True); p.skip(22)
     if doc["kind"] == "station":
         xs = [54, 150, 230, 290, 380]
         p.row(["Air date", "Time", "Len", "Spot ID", "Rate"], xs, bold=True)
@@ -27,5 +28,4 @@ def render(doc: dict, f: dict) -> bytes:
     if doc["kind"] == "digital":
         p.text(54, f"Subtotal: {money(doc['subtotal'], f['money'])}"); p.skip(13)
         p.text(54, f"Agency commission ({doc['commission_pct']:g}%): -{money(doc['commission'], f['money'])}"); p.skip(13)
-    p.text(54, f"Total due: {money(doc['total'], f['money'])}", 10, True)
     return p.done()

@@ -8,6 +8,7 @@ def render(doc: dict, f: dict) -> bytes:
     p = Page(f"Invoice {doc['invoice_id']}")
     p.text(54, doc["seller"].upper(), 13, True); p.text(380, "INVOICE", 13, True); p.skip(20)
     p.text(54, "Bill to:"); p.text(120, doc["advertiser"]); p.text(380, f"No. {doc['invoice_id']}"); p.skip(13)
+    p.text(380, f"TOTAL ${doc['total']:,.2f}", 10, True)
     p.text(54, "Order:"); p.text(120, doc["order_ref"]); p.text(380, f"Billing period {fmt_date(doc['period_start'], f['date'])} - {fmt_date(doc['period_end'], f['date'])}"); p.skip(24)
     if doc["kind"] == "station":
         xs = [54, 140, 215, 260, 400]
@@ -23,5 +24,4 @@ def render(doc: dict, f: dict) -> bytes:
     if doc["kind"] == "digital":
         p.text(340, f"Sub-total {money(doc['subtotal'], f['money'])}"); p.skip(13)
         p.text(340, f"Less {doc['commission_pct']:g}% agency commission {money(doc['commission'], f['money'])}"); p.skip(13)
-    p.text(340, f"TOTAL ${doc['total']:,.2f}", 10, True)
     return p.done()
