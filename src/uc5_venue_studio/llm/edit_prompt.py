@@ -6,7 +6,7 @@ SYSTEM = """Extract box-office edits from a request. Reply with JSON only: a lis
 Every field of an op is {"value": ..., "source": "<the exact words from the request that give it>"}. Copy sources word for word from the request.
 Never invent a field: if the request does not give it, leave the field out. Do not write questions.
 For dates give only the source words (for example "until Friday", "Dec 12", "end of month", "event day"); never calculate a date.
-Sections look like 116 or F2, rows are letters like F or AA. Reasons: camera, stage, sound, sightline, other.
+Sections look like 116 or F2, rows are letters like F or AA; a letter right after a section number ("105 J seats 5-8") is the row. Reasons: camera, stage, sound, sightline, other.
 Parties: artist, promoter, sponsor, team, venue. A price LEVEL is a whole number; prices, percentages and discounts are never edited.
 unclear codes: out_of_scope (not one of the edit types), no_edit (cannot tell what to do). Use it only when no op can be extracted.
 Edit types (a seat range is one row of one section):

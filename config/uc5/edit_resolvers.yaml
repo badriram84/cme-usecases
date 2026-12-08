@@ -15,9 +15,13 @@ reason_synonyms:
 # "other" / "(other)" names the category literally (not when it is just a word like "other seats").
 other_literal_not_before: [seat, seats, section, sections, row, rows, side, than, half, end, hold, holds, party, parties, team, sponsor, promoter, venue, artist]
 # Date grammar (llm/date_grammar.py): the model only quotes the words; code computes the date. Weekday for "end of week" (business-week convention: Friday).
-dates: {week_end: friday}
+dates:
+  week_end: friday
+  named_dates: {christmas eve: [12, 24], christmas day: [12, 25], christmas: [12, 25], new year's eve: [12, 31], new years eve: [12, 31], new year's day: [1, 1], new years day: [1, 1]}      # month, day: next occurrence
 # A request with one of these verbs is an edit request: when the model returns no ops for it, mid is asked once more, and if that also returns
 # nothing the no_edit template question is asked (the refusal template is only for requests with none of them).
+# A request that starts with one of these verbs asks for something other than an edit (a message, a call): out_of_scope template, no model call.
+non_edit_lead_verbs: [email, send, tell, notify, message, call, remind, text, write, draft, ask]
 edit_verbs: [hold, kill, release, move, change, unkill, drop, "bring back", "free up", reinstate, restore, unhold]
 # Questions come from code. A required field with no verified source gets its name here; one question lists every missing field.
 field_names:

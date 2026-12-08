@@ -34,7 +34,8 @@ def _section(v, src, ctx):
 
 def _row(v, src, ctx):
     v = str(v).strip().upper()
-    ok = v in R.rows(src) or (squash(src).replace("row ", "").strip().upper() == v and re.fullmatch(r"[A-Z]{1,2}|\d{1,2}", v))
+    bare = " ".join(t for t in squash(src).replace("row ", "").split() if not re.fullmatch(r"\d{3}|f\d{1,2}|sec(?:tion)?", t, re.I)).upper()     # "105 J" -> "J"
+    ok = v in R.rows(src) or (bare == v and re.fullmatch(r"[A-Z]{1,2}|\d{1,2}", v))
     return v if ok else None
 
 
@@ -47,7 +48,12 @@ def _seat(v, src, ctx):
 
 
 def _reason(v, src, ctx):
-    return str(v).lower() if str(v).lower() in R.reason_categories(src) else None
+    """The value if the source names it; if the value is not a category at all ("camera position"), the one category the source names. A value that is a
+    different category than the source names is a contradiction: no value."""
+    c, v = R.reason_categories(src), str(v).lower()
+    if v in c:
+        return v
+    return next(iter(c)) if len(c) == 1 and v not in R.CATEGORIES else None
 
 
 def _party(v, src, ctx):

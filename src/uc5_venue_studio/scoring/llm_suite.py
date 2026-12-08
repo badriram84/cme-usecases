@@ -81,6 +81,7 @@ def usage_summary(log_rows: list[dict], budgets: dict) -> list[dict]:
         out.append({"feature": feat, "requests": len(reqs), "attempts": n, "attempts_per_request": round(n / max(1, len(reqs)), 2),
                     "small": sum(r["tier"] == "small" for r in rs), "mid": sum(r["tier"] == "mid" for r in rs),
                     "tokens_in_per_call": round(sum(r["tokens_in"] for r in rs) / max(1, n)), "tokens_out_per_call": round(sum(r["tokens_out"] for r in rs) / max(1, n)),
+                    "max_in": max((r["tokens_in"] for r in rs), default=0), "max_out": max((r["tokens_out"] for r in rs), default=0),
                     "budget_in": budgets.get(feat, {}).get("in"), "budget_out": budgets.get(feat, {}).get("out"),
                     "tokens_in": sum(r["tokens_in"] for r in rs), "tokens_out": sum(r["tokens_out"] for r in rs),
                     "est_dbu": None if any(r.get("est_dbu") is None for r in rs) else round(sum(r["est_dbu"] for r in rs), 6),

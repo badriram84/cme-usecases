@@ -84,3 +84,27 @@ def test_run_steps_records_each_result_and_a_failing_step_does_not_stop_the_run(
     rows = []
     res = run_steps([("a", lambda: "fine"), ("b", lambda: 1 / 0), ("c", lambda: "after")], "app", record=rows.append, log=lambda *_: None)
     assert [r["ok"] for r in res] == [True, False, True] and len(rows) == 3 and "ZeroDivisionError" in res[1]["info"]
+
+
+def test_reason_category_comes_from_the_source_words_not_the_model_value():
+    base = dict(section=("105", "section 105"), row=("C", "row C"), seat_from=(1, "seats 1-4"), seat_to=(4, "seats 1-4"))
+    v = verify_ops([_op("kill_range", reason=("camera position", "a camera position"), **base)], "kill section 105 row C seats 1-4 because of a camera position", TODAY, EVENT)
+    assert v.ok and v.edits[0]["reason"] == "camera" and not v.notes
+
+
+def test_named_dates():
+    assert parse_date("until Christmas Eve", TODAY, EVENT).isoformat() == "2026-12-24"
+
+
+def test_a_message_request_is_not_an_edit_and_costs_no_model_call():
+    import re as _re
+    from uc5_venue_studio import configs as R
+    cfg = R.load_edit_resolvers()
+    assert _re.match(r"\W*(?:" + "|".join(cfg["non_edit_lead_verbs"]) + r")\b", "Email the promoter that the hold is released.", _re.I)
+    assert not _re.match(r"\W*(?:" + "|".join(cfg["non_edit_lead_verbs"]) + r")\b", "Release the promoter hold.", _re.I)
+
+
+def test_row_source_may_carry_the_section_code_before_the_bare_letter():
+    v = verify_ops([_op("kill_range", section=("105", "105"), row=("J", "105 J"), seat_from=(5, "5-8"), seat_to=(8, "5-8"), reason=("stage", "stage"))],
+                   "Kill 105 J seats 5-8 for the stage.", TODAY, EVENT)
+    assert v.ok and v.edits[0]["row"] == "J"

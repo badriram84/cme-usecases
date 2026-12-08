@@ -88,6 +88,8 @@ def propose_edits(store, version_id, text: str, *, today: dt.date, llm_cfg: dict
     rcfg = load_edit_resolvers()
     if _PRICE_WORDS.search(text) and not re.search(r"price level", text, re.I):
         return _clarify(rcfg["price_template"])
+    if re.match(r"\W*(?:please\s+|pls\s+|can you\s+)?(?:" + "|".join(map(re.escape, rcfg["non_edit_lead_verbs"])) + r")\b", text, re.I):
+        return _clarify(rcfg["unclear_templates"]["out_of_scope"])      # "email the promoter that the hold is released" is a message, not an edit
     st = store.get(version_id).state
     inv = inventory_text(st, text)
     prompt_tokens = llm.estimate_tokens("".join(m["content"] for m in edit_prompt.build_messages(text, inv, today, None, st.event_date)))

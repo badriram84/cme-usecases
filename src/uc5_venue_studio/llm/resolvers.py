@@ -10,6 +10,7 @@ from uc5_venue_studio.llm.date_grammar import date_candidates
 from uc5_venue_studio.llm.reasons import reason_categories  # noqa: F401
 from uc5_venue_studio.llm.seat_refs import has_seat_range, rows, seat_numbers, sections  # noqa: F401
 
+CATEGORIES = ("camera", "stage", "sound", "sightline", "other")      # the reason enum of the engine schema
 PARTIES = ("artist", "promoter", "sponsor", "team", "venue")
 
 

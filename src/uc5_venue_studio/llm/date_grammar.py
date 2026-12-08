@@ -44,6 +44,15 @@ def _on_or_after(today: dt.date, month: int, day: int) -> dt.date | None:
     return None
 
 
+_NAMED_DATES = _cfg().get("named_dates", {})
+_NAMED = "|".join(sorted(map(re.escape, _NAMED_DATES), key=len, reverse=True)) or "(?!)"
+
+
+def _named(today: dt.date, name: str) -> dt.date | None:
+    m, d = _NAMED_DATES[name.lower()]
+    return _on_or_after(today, m, d)
+
+
 def _explicit(y, m, d):
     try:
         return dt.date(int(y), int(m), int(d))
@@ -64,6 +73,7 @@ def _rules(today: dt.date, event: dt.date | None):
          (rf"{_LEAD}(?:the\s+)?{_DAY}\s+(?:of\s+)?{_MON}\.?(?:,?\s+(\d{{4}}))?", lambda m: _explicit(m[4], _MONTHS[m[3][:3].lower()], m[2]) if m[4] else _on_or_after(today, _MONTHS[m[3][:3].lower()], int(m[2]))),
          (rf"{_LEAD}(\d{{1,2}})/(\d{{1,2}})/(\d{{4}})", lambda m: _explicit(m[4], m[2], m[3])),
          (rf"{_LEAD}(\d{{1,2}})/(\d{{1,2}})(?![\d/])", lambda m: _on_or_after(today, int(m[2]), int(m[3]))),
+         (rf"{_LEAD}(?:the\s+)?({_NAMED})(?:\s+(?:of\s+)?(\d{{4}}))?", lambda m: _named(today, m[2])),
          (rf"{_LEAD}(?:the\s+)?end of (?:the\s+)?month", lambda m: eom),
          (rf"{_LEAD}(?:the\s+)?end of (?:the\s+)?week", lambda m: today + dt.timedelta(days=(eow - today.weekday()) % 7)),
          (rf"{_LEAD}tomorrow", lambda m: today + dt.timedelta(days=1)),

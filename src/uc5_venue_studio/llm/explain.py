@@ -16,8 +16,9 @@ SYSTEM = ("You explain a ticket price recommendation to a box-office manager. Re
           "You never see or write numbers. Refer to a value only through a placeholder in curly braces from the card's \"placeholders\" list, for example "
           "{current_price} or {change_pct}. Never write a digit or spell out a number, and use no placeholder that is not in the list. "
           "Placeholder values have no minus sign: say {direction} (it renders as up or down) for the move, for example \"the price should go {direction}\", and follow the card's direction and meanings. "
-          "Every comparison (a sentence with a comparing word such as higher, lower, above, below, behind, ahead, more, less, short, over, or ahead of / behind comparable sections) "
+          "Every comparison (a sentence with a comparing word such as higher than, lower than, above, below, behind, ahead, more, less, short, over, or ahead of / behind comparable sections) "
           "must carry a figure placeholder from the list, for example {pace_vs_comps_pct} or {resale_vs_peers_pct}; a sentence with no figure placeholder must not compare. "
+          "Curly braces are only for the names in the \"placeholders\" list; the other card fields (pace_meaning, resale_meaning, reasons) are for you to read and are never written in braces. "
           "Do not mention reason codes, field names or the card itself. Do not mention approval or sign-off; the system adds that. "
           "If capped is true, say in one sentence that the engine wanted a move of {uncapped_change_pct} but the step limit of {cap_limit_pct} "
           "holds it to {change_pct}; never say 'capped' and 'within limits' together. If capped is false, do not mention a cap or the step limit.\n"
@@ -36,7 +37,7 @@ def model_card(card: dict) -> dict:
     """What the model sees: meanings, direction, flags and the names of the placeholders it may use. No number."""
     p, r = card.get("pace_vs_comparables"), card.get("resale_vs_peers")
     return {"direction": card["direction"], "capped": bool(card["guardrails"]["capped"]), "reasons": card["reason_codes"],
-            "pace": p and p["meaning"], "resale": r and r["meaning"], "event_context": card.get("event_context") or None,
+            "pace_meaning": p and p["meaning"], "resale_meaning": r and r["meaning"], "event_context": card.get("event_context") or None,
             "placeholders": list(T.placeholder_values(card))}
 
 

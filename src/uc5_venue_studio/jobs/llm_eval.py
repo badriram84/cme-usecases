@@ -5,6 +5,7 @@ Prints peak calls in flight and per-call latency per phase."""
 import argparse
 import json
 import random
+import re
 from collections import Counter
 import sys
 import time
@@ -127,6 +128,13 @@ def run(spark, catalog: str, schema: str, days_out: int | None = None, endpoints
         incons[tag] = [(x["event_id"], x["section"], card_consistency(x["card"])) for x in shown[tag] if card_consistency(x["card"])]
         dropped[tag] = len(inputs.dropped)
         kinds = Counter(x.get("kind") for x in shown[tag] if x["source"] == "fallback")
+        sub = Counter(re.sub(r"\{|\}", "", (re.search(r"placeholder not on the card: (\{\w+\})|the text contains a digit|stray brace", x["reason"] or "") or [""])[0]) for x in shown[tag]
+                      if x["source"] == "fallback" and x.get("kind") == "render_check")
+        print(f"  render_check detail: {dict(sub)}")
+        cmpw = Counter((re.search(r"comparison without a card figure: '(\w+)'", x["reason"] or "") or [None, "?"])[1] for x in shown[tag] if x["source"] == "fallback" and x.get("kind") == "comparison")
+        print(f"  comparison detail (word): {dict(cmpw)}")
+        for x in [x for x in shown[tag] if x.get("kind") == "comparison"][:4]:
+            print("  comparison sample:", (x["reason"] or "")[:170])
         print(f"EXPLAIN days_out {d} ({tag}): {len(shown[tag])} shown, fallbacks {sum(kinds.values())} by reason {dict(kinds)}")
     print(f"CARD CONSISTENCY violations: { {k: len(v) for k, v in incons.items()} }; cards with codes dropped by the card build: {dropped}")
     for tag in shown:
