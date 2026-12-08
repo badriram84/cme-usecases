@@ -19,7 +19,7 @@ if ev:
     st.subheader("Sections")
     if not items:
         st.info("No section recommendations for this event and day.")
-    st.dataframe(pd.DataFrame([{"#": r["rank"], "section": r["section"], "move": r["card"]["direction"], "now": r["card"]["current_price"],
+    st.dataframe(pd.DataFrame([{"#": r["rank"], "section": r["section"], "$ at stake": round(float(r["at_stake"]), 2), "move": r["card"]["direction"], "now": r["card"]["current_price"],
                                 "recommended": r["card"]["recommended_price"], "change %": r["card"]["change_pct"],
                                 "guardrails": ", ".join(pricing.badges(r["card"]))} for r in items]), hide_index=True, use_container_width=True)
     if items:

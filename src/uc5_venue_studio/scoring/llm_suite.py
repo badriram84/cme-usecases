@@ -6,7 +6,8 @@ from uc5_venue_studio.scoring.rows import _row
 
 GOLDEN = Path(__file__).resolve().parents[3] / "tests" / "golden" / "uc5_edits.jsonl"            # the dev set: reported, never a gate
 HOLDOUT = Path(__file__).resolve().parents[3] / "tests" / "golden" / "uc5_edits_holdout.jsonl"    # v1: retired as "known" (its bugs were fixed in U5-4b.2); a regression set, never a gate
-HOLDOUT_V2 = Path(__file__).resolve().parents[3] / "tests" / "golden" / "uc5_edits_holdout_v2.jsonl"   # written blind in U5-4b.2; the edit gates are judged here only
+HOLDOUT_V2 = Path(__file__).resolve().parents[3] / "tests" / "golden" / "uc5_edits_holdout_v2.jsonl"   # written blind in U5-4b.2; known since its results were seen (a regression set, never a gate)
+HOLDOUT_V3 = Path(__file__).resolve().parents[3] / "tests" / "golden" / "uc5_edits_holdout_v3.jsonl"   # written blind in U5-4b.5 before any run; the edit gates are judged here only
 GATES = {"valid_exact": 0.90, "ambiguous_not_applied": 1.0, "conflict_blocked": 1.0, "applied_without_validation": 0, "applied_bad_provenance": 0,
          "explain_number_check": 1.0, "explain_fallback_max": 0.10, "explain_banned_max": 0}
 DEFAULTS = {"kill_range": {"status": "confirmed"}, "hold_range": {"accessible": False}}
@@ -80,6 +81,7 @@ def usage_summary(log_rows: list[dict], budgets: dict) -> list[dict]:
         out.append({"feature": feat, "requests": len(reqs), "attempts": n, "attempts_per_request": round(n / max(1, len(reqs)), 2),
                     "small": sum(r["tier"] == "small" for r in rs), "mid": sum(r["tier"] == "mid" for r in rs),
                     "tokens_in_per_call": round(sum(r["tokens_in"] for r in rs) / max(1, n)), "tokens_out_per_call": round(sum(r["tokens_out"] for r in rs) / max(1, n)),
+                    "max_in": max((r["tokens_in"] for r in rs), default=0), "max_out": max((r["tokens_out"] for r in rs), default=0),
                     "budget_in": budgets.get(feat, {}).get("in"), "budget_out": budgets.get(feat, {}).get("out"),
                     "tokens_in": sum(r["tokens_in"] for r in rs), "tokens_out": sum(r["tokens_out"] for r in rs),
                     "est_dbu": None if any(r.get("est_dbu") is None for r in rs) else round(sum(r["est_dbu"] for r in rs), 6),

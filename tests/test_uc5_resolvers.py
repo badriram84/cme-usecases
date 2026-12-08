@@ -7,7 +7,6 @@ from uc5_venue_studio.configs import load_edit_resolvers
 from uc5_venue_studio.gen.model import load_gen_config
 from uc5_venue_studio.gen.venue import build_seat_maps, row_label
 from uc5_venue_studio.llm import resolvers as R
-from uc5_venue_studio.llm.ambiguity import analyse
 from uc5_venue_studio.manifest.ops import load_schema
 
 
@@ -82,10 +81,10 @@ def test_every_synonym_in_config_maps_to_its_category():
 def test_unknown_reason_asks_and_other_words_are_not_the_category():
     assert R.reason_categories("because of the fog machine") == set()
     assert R.reason_categories("kill the other seats in row B") == set()
-    g = analyse("Kill section 105 row C seats 1-4 for the fog machine")
-    assert ("kill_range", "reason") in g.missing and "reason" in g.question()
+    assert not R.reason_categories("Kill section 105 row C seats 1-4 for the fog machine")
 
 
 def test_floor_section_request_is_complete():
-    assert analyse("Hold F2 row AA seats 3-6 for the artist until 2026-12-10").complete
-    assert analyse("kill sec 116 row F seats 6-11 reason (other)").complete
+    t = "Hold F2 row AA seats 3-6 for the artist until 2026-12-10"
+    assert R.sections(t) == {"F2"} and R.rows(t) == {"AA"} and R.has_seat_range(t) and R.parties(t) == {"artist"}
+    assert R.reason_categories("kill sec 116 row F seats 6-11 reason (other)") == {"other"}

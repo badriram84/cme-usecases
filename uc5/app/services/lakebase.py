@@ -91,12 +91,12 @@ def version_summary(version_id: int) -> dict:
 
 
 def rollback(event_id: str, to_version_id: int, user: str) -> dict:
-    """A new version copied from an older one. Nothing is deleted or overwritten; the new version's parent is the one copied."""
+    """A new (published, not draft) version copied from an older one. Nothing is deleted or overwritten; the new version's parent is the one copied."""
     st = store()
     old = st.get(to_version_id)
     if old.event_id != event_id:
         raise ValueError("version belongs to a different event")
-    new = st.add_version(event_id, old.state, parent_version_id=to_version_id, created_by=user, note=f"rollback: copy of version {old.version_no}")
+    new = st.add_version(event_id, old.state, parent_version_id=to_version_id, status="published", created_by=user, note=f"rollback: copy of version {old.version_no}")
     return new.meta()
 
 
@@ -112,3 +112,13 @@ def decisions(event_id: str, days_out: int) -> list[dict]:
     rows = _rows("SELECT section, decision, note, decided_by, decided_at::text FROM price_decisions WHERE event_id = %s AND days_out = %s ORDER BY decided_at DESC",
                  (event_id, int(days_out)))
     return [dict(section=r[0], decision=r[1], note=r[2], by=r[3], at=r[4]) for r in rows]
+
+
+def diag_recorder():
+    from core.app_diag import pg_recorder
+    return pg_recorder(conn())
+
+
+def diag_history(limit: int = 30) -> list[dict]:
+    return [dict(run_id=r[0], who=r[1], step=f"{r[2]}. {r[3]}", ok=r[4], seconds=float(r[5] or 0), ts=str(r[6])[:19])
+            for r in _rows("SELECT run_id, who, step_no, step, ok, seconds, ts FROM app_diagnostics ORDER BY diag_id DESC LIMIT %s", (limit,))]

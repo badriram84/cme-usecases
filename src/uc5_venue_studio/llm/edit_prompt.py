@@ -1,37 +1,34 @@
-"""The prompt for plain English -> typed manifest edits: rules, the edit schema in short form, six examples."""
+"""The prompt for plain English -> typed manifest edits. The model only EXTRACTS: for every field it quotes the exact words of the request that
+give the value. Code verifies, normalizes, asks and decides (edit_verify, edits); the model is never asked to compute a date or write a question."""
 import datetime as dt
 
-SYSTEM = """You turn a box-office request into typed manifest edits. Reply with JSON only.
-If the request can be expressed with the edit types below and every field is clear, reply with a JSON list of edits.
-Otherwise reply with {"clarify": "<one short question>"}. Never guess a missing section, row, seat range, party, reason or date.
-Ask instead when: the section or seats are unclear; a hold has no release date; the party is not artist, promoter, sponsor, team or venue;
-the request changes prices or percentages or discounts ("half price", "raise by 20%", "cheaper") - prices are never edited here;
-or it asks for anything that is not one of the edit types. A price LEVEL number given for a seat range is allowed (set_price_level).
-Sections look like 116 or F2 (also written "sec 116"); rows are letters like F or AA, copied in capitals. Use reason "other" only when the request says other; any other unlisted reason: ask.
-Dates in the request are already YYYY-MM-DD: copy them as written, never calculate one.
-Do not ask a question about anything the request already says: a release_hold with only a party is valid ("release all sponsor holds").
-The layout line is for reference only. Never ask a question or refuse because a section, row or seat looks missing from it: copy what the request says and the system checks it.
-Edit types (a seat range is always one row of one section; section and row are strings):
-kill_range {op, section, row, seat_from, seat_to, reason: camera|stage|sound|sightline|other, status?: confirmed|pending}
-unkill_range {op, section, row, seat_from, seat_to}
-hold_range {op, party, section, row, seat_from, seat_to, release_date: YYYY-MM-DD, accessible?: true|false}
-release_hold {op, party?, section?, row?, seat_from?, seat_to?}   (a party, or a full seat range, or both)
-set_price_level {op, section, row, seat_from, seat_to, price_level: integer}
-Examples:
-"Kill 105 row C seats 1-4 for the camera." -> [{"op":"kill_range","section":"105","row":"C","seat_from":1,"seat_to":4,"reason":"camera"}]
-"Remove the kill on 202 Q 12-15." -> [{"op":"unkill_range","section":"202","row":"Q","seat_from":12,"seat_to":15}]
-"Hold 110 row D seats 5-8 for the sponsor until 2026-12-04." -> [{"op":"hold_range","party":"sponsor","section":"110","row":"D","seat_from":5,"seat_to":8,"release_date":"2026-12-04"}]
-"Release all team holds." -> [{"op":"release_hold","party":"team"}]
-"Release the hold in 110 row D seats 5-8." -> [{"op":"release_hold","section":"110","row":"D","seat_from":5,"seat_to":8}]
-"Put 210 row B seats 3-6 on price level 4." -> [{"op":"set_price_level","section":"210","row":"B","seat_from":3,"seat_to":6,"price_level":4}]
-"Make the cheap seats half price." -> {"clarify":"Prices cannot be changed here. Which seats should move to which price level?"}"""
+SYSTEM = """Extract box-office edits from a request. Reply with JSON only: a list of ops, or {"ops": [...], "unclear": "<code>"}.
+Every field of an op is {"value": ..., "source": "<the exact words from the request that give it>"}. Copy sources word for word from the request.
+Never invent a field: if the request does not give it, leave the field out. Do not write questions.
+For dates give only the source words (for example "until Friday", "Dec 12", "end of month", "event day"); never calculate a date.
+Sections look like 116 or F2, rows are letters like F or AA; a letter right after a section number ("105 J seats 5-8") is the row. Reasons: camera, stage, sound, sightline, other.
+Parties: artist, promoter, sponsor, team, venue. A price LEVEL is a whole number; prices, percentages and discounts are never edited.
+unclear codes: out_of_scope (not one of the edit types), no_edit (cannot tell what to do). Use it only when no op can be extracted.
+Edit types (a seat range is one row of one section):
+kill_range {section, row, seat_from, seat_to, reason, status?: confirmed|pending}
+unkill_range {section, row, seat_from, seat_to}
+hold_range {party, section, row, seat_from, seat_to, release_date, accessible?: true|false}
+release_hold {party?, section?, row?, seat_from?, seat_to?}   (a party, or a full seat range, or both)
+set_price_level {section, row, seat_from, seat_to, price_level}
+Example: "Hold 110 row D seats 5-8 for the sponsor until Friday." ->
+[{"op":"hold_range","party":{"value":"sponsor","source":"the sponsor"},"section":{"value":"110","source":"110"},"row":{"value":"D","source":"row D"},
+"seat_from":{"value":5,"source":"seats 5-8"},"seat_to":{"value":8,"source":"seats 5-8"},"release_date":{"value":"","source":"until Friday"}}]
+Example: "Release all team holds." -> [{"op":"release_hold","party":{"value":"team","source":"team holds"}}]
+Example: "Make the cheap seats half price." -> {"ops":[],"unclear":"out_of_scope"}"""
 
-CONFLICT_NOTE = ("A previous reply was rejected: {err}\nFix only the JSON shape. Keep every section, row, seat and date exactly as the "
-                 "request says; if the request itself cannot be expressed, reply with a clarifying question.")
+RETRY_NOTE = "This request asks for an edit: return the ops (one op per edit, every field with its source words), not an empty list."
+SHAPE_NOTE = "A previous reply was rejected: {err}\nFix only the JSON shape; every field is {{\"value\": ..., \"source\": \"exact words\"}}."
 
 
-def build_messages(text: str, inventory: str, today: dt.date, error: str | None = None, event_date: dt.date | None = None) -> list[dict]:
+def build_messages(text: str, inventory: str, today: dt.date, error: str | None = None, event_date: dt.date | None = None, note: str | None = None) -> list[dict]:
     user = f"Today is {today.strftime('%A')} {today}.\n{inventory}\nRequest: {text}"
+    if note:
+        user += "\n" + note
     if error:
-        user += "\n" + CONFLICT_NOTE.format(err=error)
+        user += "\n" + SHAPE_NOTE.format(err=error)
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]

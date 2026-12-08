@@ -14,7 +14,7 @@ _ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
 _SEC_WORD = re.compile(rf"\b(?:{_WORDS})\.?\s*#?\s*({_SEC})\b", re.I)
 _SEC_BARE = re.compile(rf"(?<![\w-])({_SEC})(?![\w-])", re.I)
 _ROW_WORD = re.compile(rf"\brows?\s+({_ROW})\b(?:\s*(?:,|and|&)\s*({_ROW})\b)?", re.I)
-_ROW_AFTER_SEC = re.compile(rf"(?<![\w-])(?:{_SEC})[\s,/-]+({_ROW})[\s,/-]+\d")
+_ROW_AFTER_SEC = re.compile(rf"(?<![\w-])(?:{_SEC})[\s,/-]+({_ROW})[\s,/-]+(?:\d|seats?\b)")      # "116 F 5-8", "210 F seats 3-6", "214 g seat 7"
 
 
 def _clean_row(r: str | None) -> str | None:
