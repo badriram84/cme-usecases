@@ -25,6 +25,9 @@ clauses:
   - {clause_id: "C-REF-01", section_ref: "Section 7.1", applies_code: L12, offers_makegood: false,
      title: "Order reference on invoices",
      summary: "Every invoice line carries the order line reference so it can be matched to the order and paid."}
+  - {clause_id: "C-DOC-01", section_ref: "Section 7.3", applies_code: L13, offers_makegood: false,
+     title: "Invoice documents match the record",
+     summary: "The invoice document a seller sends states the same rate and the same spots as the billing system and the station as-run log."}
   - {clause_id: "C-PAY-01", section_ref: "Section 9.1", applies_code: underpaid, offers_makegood: false,
      title: "Payment in full",
      summary: "Invoices are paid in full by the due date. A short payment is followed up unless a stated discount, bank fee or credit memo explains it."}

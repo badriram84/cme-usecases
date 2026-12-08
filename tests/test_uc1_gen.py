@@ -99,8 +99,8 @@ def test_files_written(written, small):
         assert (written / "standard" / f"{t}.csv").exists()
     assert (written / "client_x" / "client_x_recipe.yaml").exists()
     assert len(list((written / "client_x").glob("orders_*.csv"))) == 3     # split by channel
-    assert len(list((written / "pdf").glob("*.pdf"))) == min(20, len(small.station_invoices))
-    assert (written / "pdf" / "STN-0001.pdf").read_bytes().startswith(b"%PDF")
+    assert len(list((written / "pdf_legacy").glob("*.pdf"))) == min(20, len(small.station_invoices))
+    assert (written / "pdf_legacy" / "STN-0001.pdf").read_bytes().startswith(b"%PDF")
 
 
 def test_standard_and_client_x_ingest_identically(written, small):

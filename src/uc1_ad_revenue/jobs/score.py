@@ -12,7 +12,7 @@ SRC = _here.parents[2]
 sys.path.insert(0, str(SRC))
 
 from core.sqlrun import load_statements  # noqa: E402
-from uc1_ad_revenue import scoring  # noqa: E402
+from uc1_ad_revenue import scoring, scoring_docs as SD  # noqa: E402
 
 WRITE_SQL = SRC.parent / "sql" / "uc1" / "score" / "10_write_eval.sql"
 GEN_YAML = SRC.parent / "config" / "uc1" / "gen.yaml"
@@ -57,6 +57,8 @@ def run(spark, catalog: str, schema: str, mode: str, params: dict | None = None,
     q = lambda sql: spark.sql(sql).toPandas()
     findings = q(f"SELECT order_line_id, CAST(invoice_period AS STRING) AS invoice_period, gap_code, "
                  f"CAST(gap_amt AS DOUBLE) AS gap_amt, confidence, invoice_id FROM {fq}.gold_gap_findings")
+    findings_all = findings
+    findings = findings[findings["gap_code"] != "L13"]       # L13 (PDF vs billing) is scored in its own suite, so the other suites stay comparable with main
     truth = q(f"SELECT order_line_id, CAST(invoice_period AS STRING) AS invoice_period, gap_code, "
               f"CAST(expected_gap_amt AS DOUBLE) AS expected_gap_amt, source, invoice_id FROM {fq}.truth_planted_gaps")
     decoys = q(f"SELECT decoy_id, order_line_id, CAST(invoice_period AS STRING) AS invoice_period, looks_like_code, COALESCE(holdout, false) AS holdout "
@@ -64,6 +66,9 @@ def run(spark, catalog: str, schema: str, mode: str, params: dict | None = None,
     ledger = q(f"SELECT order_line_id, CAST(invoice_period AS STRING) AS invoice_period, "
                f"CAST(billable_amt AS DOUBLE) AS billable_amt FROM {fq}.gold_revenue_ledger")
     rows = scoring.score_all(findings, truth, decoys, ledger)
+    planted = q(f"SELECT doc_file, kind, invoice_id, order_line_id, invoice_period, expected_gap_amt, expect FROM {fq}.truth_pdf_planted")
+    drows = SD.l13_rows(findings_all, planted) if len(planted) else []
+    rows = rows + [{**r, "truth_source": r["truth_source"]} for r in drows]
     spark.createDataFrame(result_rows(rows, mode), STAGE_DDL).createOrReplaceTempView("stg_eval")
     for stmt in load_statements(WRITE_SQL, {"catalog": catalog, "schema": schema}):
         spark.sql(stmt)
@@ -74,7 +79,10 @@ def run(spark, catalog: str, schema: str, mode: str, params: dict | None = None,
     print("-- finding $ minus truth $ per code (matched pairs)\n" + per.to_string(index=False))
     print("-- 5 biggest per-finding $ differences\n" + biggest.to_string(index=False))
     h, fl = scoring.headline(rows), scoring.FLOORS[mode]
-    ok = scoring.floors_met(rows, mode)
+    ok = scoring.floors_met([r for r in rows if r["suite"] != "docs_l13"], mode)
+    dg = SD.l13_gates(drows) if drows else {}
+    print("-- L13 (PDF vs billing) gates:", dg, "MET" if dg and all(dg.values()) else "MISSED")
+    ok = ok and (not dg or all(dg.values()))
     print(f"mode={mode} {h} floors={fl}: {'FLOORS MET' if ok else 'FLOORS MISSED'}")
     try:
         print("mlflow run:", log_mlflow(spark, mode, rows, params or {}, job_run_id))

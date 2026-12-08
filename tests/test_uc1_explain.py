@@ -21,6 +21,7 @@ EVIDENCE = {"L1": {"booked_units": 1000000, "delivered_units": 930000, "delivery
             "L6": {"off_daypart_spots": 12, "served_spots": 40, "share_pct": 30.0},
             "L10": {"notice_required_days": 14, "notice_given_days": 3, "fee_owed": 700.0, "fee_billed": 0.0},
             "L11": {"gross_rate": 12.5, "rate_used": 11.75, "commission_pct": 15.0, "commission_pct_used": 18.0, "gap_pct": 6.0},
+            "L13": {"kind": "rate", "doc_file": "DIG-INV-1.pdf", "invoice_id": "INV-1", "pdf_rate": 12.5, "rate_used": 11.0, "pdf_source": "ORD-1-01 | 1,000 | $12.50 | $12.50"},
             "L12": {"invoice_id": "INV-1", "invoice_line_id": "IL-9", "reference": "", "reason": "no_reference", "candidates": 1, "amount_matches": 1},
             "underpaid": {"invoice_id": "INV-1", "billed": 500.0, "paid": 450.0}, "overpaid": {"invoice_id": "INV-1", "billed": 500.0, "paid": 550.0}}
 
@@ -135,7 +136,7 @@ def test_sets_and_judge():
 
 def test_dev_set_is_complete_and_written_from_truth():
     dev = sets.load_dev(CFG)
-    assert len(dev) == 20 and {d["code"] for d in dev} == set(C.LABELS)
+    assert len(dev) == 20 and {d["code"] for d in dev} == set(C.LABELS) - {"L13"}
     cl = {c["applies_code"]: c["clause_id"] for c in LIB}
     assert all(d["clause_id"] == cl[d["code"]] and d["expected_gap_amt"] > 0 for d in dev)
 

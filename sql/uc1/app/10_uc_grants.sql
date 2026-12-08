@@ -11,3 +11,5 @@ GRANT SELECT ON TABLE ${catalog}.${schema}.silver_invoices TO ${principal};
 GRANT SELECT ON TABLE ${catalog}.${schema}.silver_payments TO ${principal};
 GRANT SELECT ON TABLE ${catalog}.${schema}.ref_clause_library TO ${principal};
 GRANT SELECT, MODIFY ON TABLE ${catalog}.${schema}.llm_calls TO ${principal};
+GRANT SELECT ON TABLE ${catalog}.${schema}.silver_invoice_doc_lines TO ${principal};
+GRANT SELECT ON TABLE ${catalog}.${schema}.silver_doc_review_queue TO ${principal};

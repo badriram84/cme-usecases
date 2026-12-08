@@ -94,6 +94,24 @@ def split_next_step(text: str, c: dict) -> str:
     return text[: -len(nxt)].rstrip() if text.endswith(nxt) else text
 
 
+def doc_queue() -> pd.DataFrame:
+    """PDFs waiting for a person, by reason (never findings)."""
+    return warehouse.doc_queue()
+
+
+def l13_side_by_side(c: dict) -> pd.DataFrame:
+    """One row per PDF line of an L13 case: what the PDF says (with its source text) next to the billing line and the as-run match."""
+    tol = yaml_rate_tol()
+    d = warehouse.l13_pdf_lines(c["order_line_id"] or "", c["invoice_period"], tol).copy()
+    d["differs"] = [("rate" if abs(r.pdf_rate - r.billing_rate) > tol else "") + ("spot not in as-run" if r.is_spot and r.as_run_rows == 0 else "") for r in d.itertuples()]
+    return d
+
+
+def yaml_rate_tol() -> float:
+    import yaml
+    return float(yaml.safe_load((paths.ROOT / "config" / "uc1" / "docs.yaml").read_text(encoding="utf-8"))["extract"]["rate_match_tol"])
+
+
 def stages() -> list[tuple[str, float]]:
     r = warehouse.ledger_summary().iloc[0]
     return [(k, float(r[k])) for k in ("booked", "served", "verified", "billable", "billed", "paid")]

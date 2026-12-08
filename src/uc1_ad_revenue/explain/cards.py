@@ -11,6 +11,7 @@ from uc1_ad_revenue.explain.fmt import MONTHS, money, month_label, units  # noqa
 LABELS = {"L1": "a line delivered fewer units than booked, with no makegood scheduled", "L2": "over-delivery that was not billed", "L3": "first-party and third-party counts disagree",
           "L4": "invoice used the wrong count", "L6": "spots aired outside the booked daypart", "L10": "cancellation fee not billed",
           "L11": "wrong rate or commission on the invoice", "L12": "invoice line with a missing or wrong order reference",
+          "L13": "invoice PDF differs from the billing system or the as-run log",
           "underpaid": "customer paid less than was billed", "overpaid": "customer paid more than was billed"}
 SYSTEMS = {"L1": ["order (booked units)", "ad server and verification (delivered units)"],
            "L2": ["delivery reports", "invoice (billed units)"],
@@ -20,6 +21,7 @@ SYSTEMS = {"L1": ["order (booked units)", "ad server and verification (delivered
            "L10": ["order (cancellation terms)", "invoice (no fee line)"],
            "L11": ["order (rate and commission)", "invoice (rate and commission used)"],
            "L12": ["invoice (order reference)", "order system (known references)"],
+           "L13": ["invoice PDF (rate and spots as printed)", "billing system and as-run log"],
            "underpaid": ["invoice (total billed)", "payments (cash received)"],
            "overpaid": ["invoice (total billed)", "payments (cash received)"]}
 # which evidence keys give booked / delivered / other units per code; "short" is the signed difference named in `direction`
@@ -30,9 +32,10 @@ UNITS = {"L1": ("booked_units", "delivered_units", ("booked_units", "delivered_u
          "L6": (None, "served_spots", ("off_daypart_spots", None))}
 DIRECTION = {"L1": {"delivery": "short", "billing": "none"}, "L2": {"delivery": "excess", "billing": "under"},
              "L3": {"counts": "apart", "billing": "under"}, "L4": {"billing": "under"}, "L6": {"placement": "off daypart"},
-             "L10": {"billing": "under"}, "L11": {"billing": "under"}, "L12": {"billing": "unmatched"},
+             "L10": {"billing": "under"}, "L11": {"billing": "under"}, "L12": {"billing": "unmatched"}, "L13": {"document": "differs"},
              "underpaid": {"payment": "under"}, "overpaid": {"payment": "over"}}
-DESC = {"gap_amount": "the money at stake for this case", "booked_units": "count of units booked", "delivered_units": "count of units delivered",
+DESC = {"pdf_rate": "rate printed on the invoice PDF", "billing_rate": "rate in the billing system", "pdf_doc": "invoice PDF file name", "pdf_issue": "what the PDF disagrees on",
+        "gap_amount": "the money at stake for this case", "booked_units": "count of units booked", "delivered_units": "count of units delivered",
         "short_units": "the difference in units (a count, not dollars)", "pct_delivered": "delivered as a share of booked", "billed": "dollar amount invoiced",
         "billable": "dollar amount the contract says is billable", "paid": "dollar amount of cash applied", "invoice_period": "invoice month",
         "days_since_period_end": "days since the invoice month ended", "advertiser": "advertiser name", "line_id": "order line reference",

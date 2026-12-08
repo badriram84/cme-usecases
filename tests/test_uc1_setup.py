@@ -176,7 +176,7 @@ def test_setup_job_runs_all_ddl_with_fake_spark():
     sp = Fake()
     assert setup.run(sp, "workspace", "cme_uc1") == ["silver_orders"]
     creates = [s for s in sp.sql_log if s.startswith("CREATE TABLE")]
-    assert len([s for s in creates if "_ddl_applied" not in s]) == 20 and len([s for s in sp.sql_log if "ADD CONSTRAINT" in s]) == 11
+    assert len([s for s in creates if "_ddl_applied" not in s]) == 26 and len([s for s in sp.sql_log if "ADD CONSTRAINT" in s]) == 11
     assert all("workspace.cme_uc1." in s for s in creates) and all("workspace.cme_uc1." in s for s in creates)
     assert not any("${" in s for s in sp.sql_log)
 

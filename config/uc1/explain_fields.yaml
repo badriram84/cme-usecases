@@ -56,6 +56,11 @@ rules:
     guidance: "Say which order reference the invoice line carries, why it could not be matched, which order line it most likely belongs to if known, and the amount affected."
     fallback: "Invoice {invoice_id} has a line with the order reference {invoice_ref_given}; {mapping_reason}. The invoiced amount without a confirmed order line is {gap_amount}."
     next_action: "Next step: ask the agency which order line invoice {invoice_id} belongs to and correct the reference."
+  L13:
+    fields: [pdf_doc, pdf_issue, gap_amount]
+    guidance: "Say which invoice PDF disagrees with the billing system or the as-run log, what differs, and the money at stake."
+    fallback: "The invoice PDF {pdf_doc} disagrees with our own records: {pdf_issue}. The amount at stake is {gap_amount}."
+    next_action: "Next step: ask the seller to confirm the rate and spot list on {pdf_doc} and correct whichever record is wrong."
   underpaid:
     fields: [billed, paid, difference, payment_terms_note]
     guidance: "Say how much the invoice billed, how much cash was applied, the difference, and the payment terms that apply."

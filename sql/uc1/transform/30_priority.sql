@@ -16,6 +16,7 @@ SELECT finding_id, order_line_id, invoice_period, gap_code, band, gap_amt, confi
          WHEN 'L10' THEN 'Cancelled inside the notice period and the cancellation fee was not billed'
          WHEN 'L11' THEN 'Invoice applied a different rate or commission than the order'
          WHEN 'L12' THEN 'Invoice line has a missing or wrong order reference'
+         WHEN 'L13' THEN 'Invoice PDF differs from the billing system (rate) or lists spots missing from the as-run log'
          WHEN 'underpaid' THEN 'Customer paid less than was billed; the shortfall is recoverable'
          WHEN 'overpaid' THEN 'Customer paid more than was billed; not recoverable, refund or credit due'
          ELSE gap_code END AS gap_reason

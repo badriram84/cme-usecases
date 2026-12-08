@@ -34,7 +34,7 @@ def test_every_sql_file_renders_and_splits():
 
 def test_one_rule_file_per_code():
     names = {f.name.split("_")[0] for f in (ROOT / "sql/uc1/rules").glob("*.sql")}
-    assert names == {"L01", "L02", "L03", "L04", "L06", "L10", "L11", "L12", "L98", "L99"}
+    assert names == {"L01", "L02", "L03", "L04", "L06", "L10", "L11", "L12", "L13", "L98", "L99"}
 
 
 def test_rules_never_write_green_and_have_no_hardcoded_thresholds():

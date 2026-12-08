@@ -1,0 +1,21 @@
+# U1-4a.5 invoice PDFs: generator plan, reading path limits and the checks (all thresholds here, none in code).
+gen:
+  station: 36            # station invoices: spot lists (a run of consecutive spots from one line-month, see station_spots)
+  digital: 24            # digital invoices: line items for a whole billing invoice
+  layouts: [A, B, C]     # gen/pdf_layouts registry; documents are dealt to layouts in turn
+  station_spots: 8       # spots listed per station PDF. A line-month has ~140 spots; one PDF page of 8 keeps a call under the token budget
+  max_digital_lines: 4
+  planted:               # per document type: kind -> count. rate_diff: PDF rate differs from billing; extra_spots: spots not in the as-run log;
+    station: {rate_diff: 2, extra_spots: 3, total_mismatch: 1}      # total_mismatch: PDF total does not match its own lines (document error)
+    digital: {rate_diff: 2, total_mismatch: 2}
+  decoys: {station: 3, digital: 3}   # same values written differently (commas, $, USD, dates as 03 Feb 2027 or 2/3/27); must not be flagged
+  rate_diff_pct: [4.0, 12.0]
+  extra_spots: 2
+  total_mismatch_usd: [75.0, 400.0]
+extract:
+  path_order: [ai_parse_document, text_fallback]
+  amount_tol: 0.01            # line amount = units x rate within this many dollars
+  total_tol_per_line: 0.01    # line sum (less commission) = invoice total within this per line, plus this once
+  rate_match_tol: 0.01        # L13: rate difference below this is not a mismatch
+  max_page_chars: 6000
+  tier_steps: [small, mid]    # mid only as the one escalation when small fails the schema or provenance
