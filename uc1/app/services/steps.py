@@ -38,7 +38,7 @@ def build(who: str, run: str | None = None):
             raise RuntimeError("L13 case has no differing PDF line to show")
         r = side[side["differs"] != ""].iloc[0]
         ctx["l13"] = c
-        return f"{c['case_id']} {c['band']} gap {c['values']['gap_amount']}: {len(side)} PDF line(s) from {r.doc_file}, line {int(r.line_no)} differs ({r.differs}), source '{str(r.source_text)[:50]}'"
+        return f"{c['case_id']} {c['band']} gap {str(c['values']['gap_amount']).replace(chr(36) * 2, chr(36))}: {len(side)} PDF line(s) from {r.doc_file}, line {int(r.line_no)} differs ({r.differs}), source '{str(r.source_text)[:50]}'"
 
     def s_template():
         t = cases.template(ctx["card"])

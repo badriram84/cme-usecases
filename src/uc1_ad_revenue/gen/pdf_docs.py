@@ -44,16 +44,15 @@ def _station(inv, as_run, cfg, rng, n):
     ar = as_run[as_run["status"] != "preempted"].copy()
     ar["m"] = ar["air_datetime"].dt.strftime("%Y-%m")
     lin["m"] = pd.to_datetime(lin["period_start"]).dt.strftime("%Y-%m")
-    out, k = [], cfg["station_spots"]
+    out, lo, hi = [], cfg["station_min_spots"], cfg["station_max_spots"]
     for j in rng.permutation(len(lin)):
         if len(out) >= n:
             break
         r = lin.iloc[int(j)]
         s = ar[(ar["order_line_id"] == r["order_line_id"]) & (ar["m"] == r["m"])].sort_values("air_datetime")
-        if len(s) < k + 2:
+        if len(s) < lo:
             continue
-        a = int(rng.integers(0, len(s) - k + 1))
-        s = s.iloc[a:a + k]
+        s = s.iloc[:hi]                                  # the line-month's spot run, in air order (a full month spans 1-4 pages)
         lines = [{"order_line_id": r["order_line_id"], "air": x.air_datetime.to_pydatetime(), "spot_id": x.ad_id, "rate": round(float(r["rate_used"]), 6), "amount": round(float(r["rate_used"]), 6),
                   "units": 1.0, "basis": "unit"} for x in s.itertuples()]
         out.append({"kind": "station", "invoice_id": r["invoice_id"], "order_ref": r["order_line_id"], "seller": str(r.get("station") or "KFAKE") + " Television",
@@ -122,9 +121,11 @@ def build_docs(tables: dict, cfg: dict, seed: int):
                 _finish(d, d["billed_total"] if typ == "digital" else None)
                 if what == "decoy":
                     d["decoy"] = True
+                    if typ == "station" and sum(1 for x in docs if x.get("break_at")) < cfg["page_break_decoys"]:
+                        d["break_at"] = cfg["page_break_after_rows"]      # the spot table breaks to a new page after this many rows
                     bl = d["billed_line"]
                     plants.append({"kind": "decoy", "invoice_id": d["invoice_id"], "order_line_id": bl["order_line_id"], "expected_gap_amt": 0.0, "expect": "none",
-                                   "invoice_period": str(pd.Timestamp(bl["period_start"]).replace(day=1).date()), "note": "same values, other style"})
+                                   "invoice_period": str(pd.Timestamp(bl["period_start"]).replace(day=1).date()), "note": "same values, other style" + (", page break mid-table" if d.get("break_at") else "")})
             docs.append(d)
     names = list(cfg["layouts"])
     for i, d in enumerate(docs):

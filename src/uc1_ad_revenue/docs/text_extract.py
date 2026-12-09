@@ -1,4 +1,4 @@
-"""Page text from a PDF. Path 1 is ai_parse_document (SQL); path 2 is the Free Edition fallback: pypdf when importable, else a small stdlib reader of
+"""Page text from a PDF. Path 1 is ai_parse_document (SQL, JSON elements read in docs/elements.py); path 2 is the Free Edition fallback: a small stdlib reader of
 text-showing operators (enough for text PDFs written one run per drawString). Rows are rebuilt from the y position, left to right.
 Labels: ai_parse_document = 'ai_parse_document'; fallback = 'Free Edition fallback; production uses ai_parse_document'."""
 import base64
@@ -38,37 +38,12 @@ def fallback_text(pdf: bytes) -> str:
 
 
 def read_text(pdf: bytes) -> tuple[str, str]:
-    """(text, path label). pypdf first when installed, else the stdlib fallback."""
-    try:
-        import io
-
-        from pypdf import PdfReader
-        return "\n\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(pdf)).pages), FALLBACK_LABEL + " (pypdf)"
-    except ImportError:
-        return fallback_text(pdf), FALLBACK_LABEL + " (stdlib reader)"
-
-
-def _flatten(parsed: str) -> str:
-    """Text of an ai_parse_document result: element contents in order; table elements (HTML) become rows of cells separated by two spaces."""
-    import json
-    doc = json.loads(parsed)
-    if doc.get("error_status"):
-        return ""
-    out = []
-    for e in (doc.get("document") or {}).get("elements") or []:
-        c = e.get("content") or ""
-        if "<t" in c:
-            c = re.sub(r"</t[dh]>", "  ", c)
-            c = re.sub(r"</tr>", "\n", c)
-            c = re.sub(r"<[^>]+>", "", c)
-            c = "\n".join(x.strip() for x in c.split("\n") if x.strip())
-        if c.strip():
-            out.append(c.strip())
-    return "\n".join(out)
+    """(text, path label): the stdlib reader (rows keep their cell breaks, which the table reader needs; pypdf would flatten them)."""
+    return fallback_text(pdf), FALLBACK_LABEL + " (stdlib reader)"
 
 
 def parse_documents_sql(spark, sql_file, folder: str, glob: str) -> dict:
-    """{file: text} from ai_parse_document over one Volume folder (one SQL query). Raises when the function is not usable here."""
+    """{file: ai_parse_document JSON text} over one Volume folder (one SQL query). Raises when the function is not usable here."""
     from core.sqlrun import load_statements
     rows = spark.sql(load_statements(sql_file, {"folder": folder, "glob": glob})[0]).collect()
-    return {r["file"]: _flatten(r["parsed"]) for r in rows}
+    return {r["file"]: r["parsed"] for r in rows}

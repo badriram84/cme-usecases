@@ -119,5 +119,5 @@ def test_call_log_flush_writes_est_dbu_only_when_the_column_exists(monkeypatch, 
         log.add("explain", "small", "m", 1, 10, 5, 12, "ok")
         assert log.flush(spark, f, {"catalog": "c", "schema": "s"}) == 1
         assert got["view"] == "stg_llm_calls" and got["sql"] == [want]
-    assert got["cols"][-2:] == ["request_id", "est_dbu"]
+    assert got["cols"][-3:] == ["request_id", "est_dbu", "run_id"]
     assert calls.LLM_CALLS_DDL.startswith("ts TIMESTAMP, feature STRING")

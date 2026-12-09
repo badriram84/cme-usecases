@@ -8,6 +8,6 @@ SELECT doc_file, doc_kind, invoice_id, order_ref, CAST(period_start AS DATE), CA
        CAST(commission_pct AS DECIMAL(9,6)), header_source, read_path, tier, current_timestamp() FROM stg_docs;
 INSERT INTO ${catalog}.${schema}.silver_invoice_doc_lines
 SELECT doc_file, line_no, invoice_id, order_line_id, spot_id, air_ts, CAST(units AS DECIMAL(18,4)), CAST(rate AS DECIMAL(18,6)),
-       CAST(amount AS DECIMAL(18,2)), source_text, checks_passed FROM stg_doc_lines;
+       CAST(amount AS DECIMAL(18,2)), source_text, checks_passed, read_by FROM stg_doc_lines;
 INSERT INTO ${catalog}.${schema}.silver_doc_review_queue
 SELECT doc_file, reason, detail, read_path, current_timestamp() FROM stg_doc_queue;

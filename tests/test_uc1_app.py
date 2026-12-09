@@ -56,3 +56,21 @@ def test_no_secrets_in_app_files():
         if "/src/" in p.as_posix() or "/config/" in p.as_posix():
             continue
         assert not bad.search(p.read_text(encoding="utf-8")), p
+
+
+def test_no_dollar_pair_and_no_email_on_screen():
+    """Money text never shows '$$'; every table goes through ui.table (identities masked, doubled dollar made single); reviewers are 'Reviewer n'."""
+    app = ROOT / "uc1" / "app"
+    srcs = [p for p in list(app.glob("*.py")) + list(app.glob("pages/*.py")) + list(app.glob("services/*.py"))]
+    for p in srcs:
+        t = p.read_text(encoding="utf-8")
+        assert "$$" not in t, p
+        assert not re.search(r"""["']\$["']\s*\+|\$\$|f["'][^"']*\$\$""", t), p
+        if p.parent.name == "pages":
+            assert "st.dataframe(" not in t and "ui.user()" not in re.sub(r"lakebase\.\w+\([^)]*ui\.user\(\)[^)]*\)", "", t), p
+    ident = (app / "services" / "identity.py").read_text(encoding="utf-8")
+    ns = {}
+    exec(ident, ns)
+    r = ns["Reviewers"]("someone@example.com")
+    assert r.mask("by someone@example.com and other@example.org") == "by Reviewer 1 and Reviewer 2"
+    assert "$$" not in re.sub(r"\$\$+", "$", "gap $$9,504.31") and re.sub(r"\$\$+", "$", "gap $$9,504.31") == "gap $9,504.31"

@@ -4,6 +4,7 @@ Money columns are written to the silver tables by SQL (sql/uc1/load/10_load_silv
 to DECIMAL; the frames are only staged as temp views. Run uc1_setup first (tables must exist).
 """
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -55,7 +56,7 @@ def load_pdf_truth(spark, root: str, values: dict) -> None:
 def run(spark, catalog: str, schema: str, root: str, small: bool, config=None, hard_mode=None, holdout=None) -> dict:
     ds = build_dataset(load_gen_config(config, small=small, hard_mode=hard_mode, holdout=holdout))
     print("generated:", ds.stats)
-    write_all(ds, root)
+    files = write_all(ds, root)
     print(f"files written under {root}")
     results = ingest_set(root, "standard")
     for name, (clean, rejects) in results.items():
@@ -72,6 +73,11 @@ def run(spark, catalog: str, schema: str, root: str, small: bool, config=None, h
     for stmt in load_statements(LOAD_SQL, values):
         spark.sql(stmt)
     load_pdf_truth(spark, root, values)
+    import pandas as pd
+    pg = pd.DataFrame([(lay, kind, n, at) for lay, kind, n, at in (files["docs"].get("pages") or {}).values()], columns=["layout", "kind", "pages", "total_read_from"])
+    if len(pg):
+        print("PDF PAGES per layout/kind:", json.dumps(pg.groupby(["layout", "kind"])["pages"].agg(["count", "min", "median", "max"]).reset_index().to_dict("records"), default=str))
+        print("PDF TOTAL placed:", json.dumps(pg.groupby("layout")["total_read_from"].first().to_dict()))
     counts = {}
     for t in [f"silver_{n}" for n in TABLES] + ["truth_planted_gaps", "truth_decoys_planted"]:
         counts[t] = spark.sql(f"SELECT COUNT(*) AS n FROM {catalog}.{schema}.{t}").collect()[0]["n"]
