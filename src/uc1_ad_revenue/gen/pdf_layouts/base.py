@@ -41,6 +41,8 @@ class Page:
         self.c.setTitle(title)
         self.w, self.h = letter
         self.y = self.h - 54
+        self.n_pages = 1
+        self.repeat = None        # (cells, xs): the table header row drawn again at the top of each new page (a layout may leave it None)
 
     def text(self, x: float, s: str, size: int = 9, bold: bool = False, dy: float = 0) -> None:
         self.c.setFont("Helvetica-Bold" if bold else "Helvetica", size)
@@ -55,9 +57,20 @@ class Page:
     def skip(self, dy: float) -> None:
         self.y -= dy
         if self.y < 60:
-            self.c.showPage()
-            self.y = self.h - 54
+            self.new_page()
+
+    def new_page(self) -> None:
+        """Footer 'Page n' on the page being closed, then a new page; the table header row is repeated when the layout set `repeat`."""
+        self.c.setFont("Helvetica", 8)
+        self.c.drawString(54, 30, f"Page {self.n_pages}")
+        self.c.showPage()
+        self.n_pages += 1
+        self.y = self.h - 54
+        if self.repeat:
+            self.row(self.repeat[0], self.repeat[1], bold=True)
 
     def done(self) -> bytes:
+        self.c.setFont("Helvetica", 8)
+        self.c.drawString(54, 30, f"Page {self.n_pages}")
         self.c.save()
         return self.buf.getvalue()

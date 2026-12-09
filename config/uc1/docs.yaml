@@ -1,14 +1,17 @@
-# U1-4a.5 invoice PDFs: generator plan, reading path limits and the checks (all thresholds here, none in code).
+# U1-4a.5/4a.6 invoice PDFs: generator plan, reading path limits and the checks (all thresholds here, none in code).
 gen:
   station: 36            # station invoices: spot lists (a run of consecutive spots from one line-month, see station_spots)
   digital: 24            # digital invoices: line items for a whole billing invoice
   layouts: [A, B, C]     # gen/pdf_layouts registry; documents are dealt to layouts in turn
-  station_spots: 8       # spots listed per station PDF. A line-month has ~140 spots; one PDF page of 8 keeps a call under the token budget
+  station_min_spots: 6   # a station PDF lists the line-month's whole spot run (typically 1-4 pages); a line-month with fewer spots is skipped
+  station_max_spots: 170 # cap so a PDF stays within about 4 pages
+  page_break_decoys: 1   # of the station decoys: the spot table is forced to break to a new page after a few rows (header repeated except layout B)
+  page_break_after_rows: 5
   max_digital_lines: 4
   planted:               # per document type: kind -> count. rate_diff: PDF rate differs from billing; extra_spots: spots not in the as-run log;
     station: {rate_diff: 2, extra_spots: 3, total_mismatch: 1}      # total_mismatch: PDF total does not match its own lines (document error)
     digital: {rate_diff: 2, total_mismatch: 2}
-  decoys: {station: 3, digital: 3}   # same values written differently (commas, $, USD, dates as 03 Feb 2027 or 2/3/27); must not be flagged
+  decoys: {station: 4, digital: 3}   # same values written differently (commas, $, USD, dates as 03 Feb 2027 or 2/3/27); must not be flagged
   rate_diff_pct: [4.0, 12.0]
   extra_spots: 2
   total_mismatch_usd: [75.0, 400.0]
@@ -19,5 +22,25 @@ extract:
   total_tol_per_line: 0.01    # line sum (less commission) = invoice total within this per line, plus this once
   rate_match_tol: 0.01        # L13: rate difference below this is not a mismatch
   max_page_chars: 6000
-  parts: {station: [h, l], digital: [all]}   # LLM calls per document type: station = a header call and a lines call
-  tier_steps: [small, mid]    # mid only as the one escalation when small fails the schema or provenance
+  # U1-4a.6: line items are read from the parsed table by code; the LLM reads only header fields (not in a table) and a table the code cannot map.
+  columns:               # header cell text (lower case, exact) -> column; a document type is the one whose required columns all map
+    station:
+      air_date: [air date, date, aired]
+      air_time: [time, at]
+      spot_id: [spot id, spot, ad id]
+      rate: [rate, charge]
+      ignore: [len, sec, length]
+    digital:
+      order_line_id: [order line, line]
+      units: [units, impressions, qty]
+      rate: [rate, cpm rate, unit rate]
+      amount: [amount, charge, amt]
+      ignore: [line item, description, item]
+  llm_table_chunk_rows: 40    # table fallback: rows per call
+  # LLM reliability (batch job, latency does not matter): every call is logged with the run id. Chain = small, small again with the higher cap, then mid, then the review queue.
+  client: {timeout_s: 90, max_retries: 1}
+  chain:
+    - {tier: small, max_out: 800}
+    - {tier: small, max_out: 1600}
+    - {tier: mid, max_out: 1600}
+  methods: {table: table_code, small: llm_small, mid: llm_mid}

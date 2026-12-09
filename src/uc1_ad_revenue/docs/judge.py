@@ -1,13 +1,13 @@
 """The docs suite of uc1_llm_eval: accuracy against generator truth, the review queue, provenance re-check, and token / latency usage of the doc_parse calls.
 Gates (set before the run): header_exact >= 0.98, line_amount_exact >= 0.95, queue holds every document-error PDF and no other, 0 trusted values
-whose text is not on the page, 0 L13 findings from queued PDFs, per call <= 2500 tokens in and <= 400 out."""
+whose text is not on the page, 0 L13 findings from queued PDFs, per call <= 2500 tokens in and <= 1600 out (the highest cap in the chain)."""
 import json
 from pathlib import Path
 
 from uc1_ad_revenue import scoring_docs as SD
 from uc1_ad_revenue.docs import normalize as N, text_extract as X
 
-BUDGET = {"tokens_in": 2500, "tokens_out": 400}
+BUDGET = {"tokens_in": 2500, "tokens_out": 1600}      # out = the highest cap in the docs.yaml chain
 
 
 def provenance_recheck(lines, pdf_dir: Path) -> int:
@@ -26,7 +26,7 @@ def usage(calls: list[dict]) -> dict:
     return {"calls": len(calls), "tiers": {t: sum(c["tier"] == t for c in calls) for t in sorted({c["tier"] for c in calls})},
             "tokens_in_max": max((c["tokens_in"] for c in calls), default=0), "tokens_out_max": max((c["tokens_out"] for c in calls), default=0),
             "tokens_in": sum(c["tokens_in"] for c in calls), "tokens_out": sum(c["tokens_out"] for c in calls),
-            "est_dbu": round(sum(c["est_dbu"] or 0 for c in calls), 6), "est_cost": round(sum(c["est_cost"] or 0 for c in calls), 4),
+            "failed_calls": sum(c.get("outcome", "ok") != "ok" for c in calls), "est_dbu": round(sum(c["est_dbu"] or 0 for c in calls), 6), "est_cost": round(sum(c["est_cost"] or 0 for c in calls), 4),
             "latency_median_ms": lat[len(lat) // 2] if lat else 0, "latency_p95_ms": lat[int(0.95 * (len(lat) - 1))] if lat else 0}
 
 
@@ -41,6 +41,7 @@ def judge(docs_truth, lines_truth, planted, docs, lines, queue, l13, calls, pdf_
          "values_without_provenance_0": prov_bad == 0, "per_call_in_within_budget": u["tokens_in_max"] <= BUDGET["tokens_in"],
          "per_call_out_within_budget": u["tokens_out_max"] <= BUDGET["tokens_out"]}
     reasons = queue["reason"].value_counts().to_dict()
+    u["read_by"] = {k: int(v) for k, v in lines["read_by"].value_counts().to_dict().items()} if len(lines) else {}
     rows = [("llm", "docs", "gate", code, "met" if ok else "missed", int(n), int(k), int(k), float(k / n) if n else None, None, 0.0, 0.0)
             for code, ok, n, k in (("header_exact", g["header_exact"], acc["header_n"], acc["header_ok"]), ("line_amount_exact", g["line_amount_exact"], acc["line_n"], acc["line_ok"]),
                                    ("queue_exact", g["queue_exact"], acc["queued_expected"], acc["queued_ok"]), ("findings_from_queued_docs_0", g["findings_from_queued_docs_0"], 0, from_q),

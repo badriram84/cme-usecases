@@ -26,7 +26,7 @@ st.caption(f"Invoice month(s): {v.get('months') or v['invoice_period']}  |  age 
 
 if c["month_table"]:
     st.markdown("**Per-month facts**")
-    st.dataframe(c["month_table"], hide_index=True, use_container_width=True)
+    ui.table(c["month_table"], hide_index=True, use_container_width=True)
 
 st.markdown("**Explanation**")
 tpl = cases.template(c)
@@ -67,7 +67,7 @@ st.markdown(f"**Clause {cl['clause_id']}, {cl['section_ref']}: {cl['title']}**")
 st.write(cl["summary"])
 if c["evidence"]:
     st.markdown("**Evidence rows**")
-    st.dataframe([{"row": e["id"], "amount": f"${e['amount']:,.2f}"} for e in c["evidence"]], hide_index=True)
+    ui.table([{"row": e["id"], "amount": f"${e['amount']:,.2f}"} for e in c["evidence"]], hide_index=True)
 
 st.divider()
 st.markdown("**Draft note** (nothing is sent from this app)")
@@ -85,13 +85,13 @@ if vers:
     st.markdown(f"<div style='position:relative;border:2px dashed #b00;padding:1rem;background:rgba(200,0,0,.04)'>"
                 f"<div style='position:absolute;top:35%;left:30%;font-size:4rem;color:rgba(200,0,0,.12);transform:rotate(-15deg);pointer-events:none'>DRAFT</div>"
                 f"<pre style='white-space:pre-wrap;margin:0'>{html.escape(last['text'])}</pre></div>", unsafe_allow_html=True)
-    st.caption(f"Version {last['version']} ({last['source']}) by {last['user']} at {last['ts']}; {len(vers)} version(s) kept.")
+    st.caption(f"Version {last['version']} ({last['source']}) by {ui.clean(last['user'])} at {last['ts']}; {len(vers)} version(s) kept.")
     edited = st.text_area("Edit", value=last["text"], height=180, key=f"edit:{cid}:{last['version']}")
     if st.button("Save as new version") and edited.strip() and edited != last["text"]:
         lakebase.add_draft_version(cid, edited, "edited", ui.user())
         st.rerun()
     with st.expander("All versions"):
-        st.dataframe(vers, hide_index=True)
+        ui.table(vers, hide_index=True)
 
 st.divider()
 st.markdown("**Decision**")
@@ -103,4 +103,4 @@ for col, (label, dec) in zip(b, [("Approve", "approve"), ("Reject", "reject"), (
         st.rerun()
 hist = lakebase.decisions(cid)
 if hist:
-    st.dataframe(hist, hide_index=True)
+    ui.table(hist, hide_index=True)

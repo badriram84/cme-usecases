@@ -84,7 +84,7 @@ def apply_alters(tables, only=("silver_",)):
             if m and m.group(1).startswith(only):
                 tables[m.group(1)][m.group(2)] = m.group(3).upper()
             m = re.match(r"ALTER TABLE c\.s\.(\w+) ADD COLUMNS \((.*)\)$", stmt, re.S)       # ADD COLUMNS (a T COMMENT '..', b T ..)
-            if m and m.group(1).startswith(only):
+            if m and m.group(1).startswith(only) and m.group(1) in tables:      # tables created outside 10_silver.sql (the PDF tables) are not in this schema map
                 for col, typ in re.findall(r"(\w+) (\w+(?:\(\d+,\d+\))?) COMMENT", m.group(2)):
                     tables[m.group(1)][col] = typ.upper()
             m = re.match(r"ALTER TABLE c\.s\.(\w+) RENAME COLUMN (\w+) TO (\w+)", stmt)
