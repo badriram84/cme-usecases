@@ -44,11 +44,11 @@ def read_table(elements: list[Element], cfg: dict) -> TableRead:
                     out.reason = "two different tables"
                     return out
                 out.dtype, (mapping, width) = m[0], (m[1], len(row))
-            elif mapping and len(row) == width:
+            elif mapping and len(row) == width and all(row[i].strip() for i in mapping):      # a row with an empty mapped cell is a subtotal/total row, not a line
                 by = {mapping[i]: row[i] for i in mapping}
                 out.lines.append([by[c] for c in LINE_COLS[out.dtype]])
             else:
-                out.leftovers.append(row)
+                out.leftovers.append([c for c in row if c.strip()])
     if not mapping:
         out.reason = "no table with mappable columns"
     elif not out.lines:

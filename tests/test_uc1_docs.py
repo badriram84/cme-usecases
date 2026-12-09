@@ -100,6 +100,12 @@ def test_page_break_decoy_table_is_one_table_across_pages(gen):
     assert len(text.split("\n\n")) >= 2 and len(table_read.read_table(els, CFG["extract"]).lines) == pd.read_csv(gen / "truth" / "pdf_docs.csv").set_index("file").loc[f, "n_lines"]
 
 
+def test_total_rows_inside_the_table_are_not_lines():
+    rows = [["Line item", "Order line", "Units", "Rate", "Amount"], ["Display", "ORD-1-01", "1,000", "$10.00 CPM", "$10.00"], ["Subtotal:", "$10.00", "", "", ""], ["Total due:", "$10.00", "", "", ""]]
+    tr = table_read.read_table([EL.Element("table", 0, rows=rows)], CFG["extract"])
+    assert len(tr.lines) == 1 and tr.leftovers == [["Subtotal:", "$10.00"], ["Total due:", "$10.00"]]
+
+
 def test_unmappable_table_is_reported_not_guessed():
     e = [EL.Element("table", 0, rows=[["Foo", "Bar", "Baz", "Qux"], ["1", "2", "3", "4"]])]
     assert table_read.read_table(e, CFG["extract"]).reason
