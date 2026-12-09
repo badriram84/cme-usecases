@@ -1,0 +1,50 @@
+# One job for the demo: the same task code as the single development jobs (uc1_generate, uc1_doc_parse, uc1_build, uc1_score), chained in order.
+# Run uc1_setup first (tables must exist). Single jobs stay for development.
+resources:
+  jobs:
+    uc1_pipeline:
+      name: uc1_pipeline
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+              - faker
+              - reportlab
+              - pandas
+              - "databricks-sdk>=0.171.0"
+              - openai
+              - httpx
+              - mlflow-skinny
+      tasks:
+        - task_key: Generate_quarter_data
+          description: Generate quarter data
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/uc1_ad_revenue/jobs/generate.py
+            parameters: [--catalog, "${var.catalog}", --schema, "${var.schema}", --volume, raw, --scale, "${var.gen_scale}", --hard-mode, "${var.hard_mode}", --holdout, "${var.holdout}", --seed, "${var.gen_seed}"]
+        - task_key: Read_invoice_PDFs
+          description: Read invoice PDFs
+          depends_on: [{task_key: Generate_quarter_data}]
+          max_retries: 0
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/uc1_ad_revenue/jobs/doc_parse.py
+            parameters: [--catalog, "${var.catalog}", --schema, "${var.schema}", --volume, raw, --llm-small, "${var.llm_small}", --llm-mid, "${var.llm_mid}"]
+        - task_key: Build_revenue_ledger_and_rules
+          description: Build revenue ledger and rules
+          depends_on: [{task_key: Read_invoice_PDFs}]
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/uc1_ad_revenue/jobs/build.py
+            parameters: [--catalog, "${var.catalog}", --schema, "${var.schema}", --as-of-date, "${var.as_of_date}"]
+        - task_key: Score_against_truth
+          description: Score against truth
+          depends_on: [{task_key: Build_revenue_ledger_and_rules}]
+          max_retries: 0
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/uc1_ad_revenue/jobs/score.py
+            parameters: [--catalog, "${var.catalog}", --schema, "${var.schema}", --hard-mode, "${var.hard_mode}", --gen-scale, "${var.gen_scale}", --as-of-date, "${var.as_of_date}", --job-run-id, "{{job.run_id}}"]

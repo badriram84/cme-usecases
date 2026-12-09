@@ -1,0 +1,8 @@
+resources:
+  dashboards:
+    uc1_quarter_view:
+      display_name: "Ad Revenue Recovery — quarter view"
+      file_path: ../dashboards/revenue_view.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      dataset_catalog: ${var.catalog}
+      dataset_schema: ${var.schema}

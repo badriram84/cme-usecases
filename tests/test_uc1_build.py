@@ -23,13 +23,13 @@ def test_band_params_come_from_the_yaml():
 
 def test_every_sql_file_renders_and_splits():
     files = build.sql_files()
-    assert [f.name for f in files][:4] == ["10_match.sql", "12_day_sources.sql", "15_day_terms.sql", "20_ledger.sql"] and files[-1].name == "30_priority.sql"
+    assert [f.name for f in files][:4] == ["10_match.sql", "12_day_sources.sql", "15_day_terms.sql", "20_ledger.sql"] and files[-1].name == "40_catalog_metadata.sql" and files[-2].name == "30_priority.sql"
     for f in files:
         assert f.exists(), f
         stmts = load_statements(f, VALUES)   # raises on an unknown ${placeholder}
         assert stmts, f
         for s in stmts:
-            assert re.match(r"(CREATE OR REPLACE|INSERT|DELETE|MERGE)\b", s), (f.name, s[:60])
+            assert re.match(r"(CREATE OR REPLACE|INSERT|DELETE|MERGE|COMMENT ON TABLE|ALTER VIEW)\b", s), (f.name, s[:60])
 
 
 def test_one_rule_file_per_code():

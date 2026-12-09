@@ -72,6 +72,8 @@ resources:
               - ${var.hard_mode}
               - --holdout
               - ${var.holdout}
+              - --seed
+              - ${var.gen_seed}
 
     uc1_build:
       name: uc1_build

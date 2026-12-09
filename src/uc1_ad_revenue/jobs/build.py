@@ -1,7 +1,7 @@
 """uc1_build: map keys, build the revenue ledger, run the gap rules, then score priority.
 
 Runs, in one Spark session (later files read temp views made by earlier ones):
-  sql/uc1/transform/10_match.sql, 12_day_sources.sql, 15_day_terms.sql, 20_ledger.sql, every sql/uc1/rules/*.sql (name order), sql/uc1/transform/30_priority.sql.
+  sql/uc1/transform/10_match.sql, 12_day_sources.sql, 15_day_terms.sql, 20_ledger.sql, every sql/uc1/rules/*.sql (name order), 30_priority.sql, 40_catalog_metadata.sql.
 Job parameter as_of_date sets the recoverability ageing date. Band thresholds and recoverability tiers are read from config/uc1/tolerance_bands.yaml and passed to the SQL as ${...} parameters.
 """
 import argparse
@@ -25,9 +25,9 @@ BASIS_3P_VALUES = ("measured", "measured_net_ivt")
 
 
 def sql_files(sql_dir: Path = SQL_DIR) -> list[Path]:
-    """Files in run order: match, ledger, the rules, then priority."""
+    """Files in run order: match, ledger, the rules, priority, then comments and tags on the views."""
     t = sql_dir / "transform"
-    return [t / "10_match.sql", t / "12_day_sources.sql", t / "15_day_terms.sql", t / "20_ledger.sql", *sorted((sql_dir / "rules").glob("*.sql")), t / "30_priority.sql"]
+    return [t / "10_match.sql", t / "12_day_sources.sql", t / "15_day_terms.sql", t / "20_ledger.sql", *sorted((sql_dir / "rules").glob("*.sql")), t / "30_priority.sql", t / "40_catalog_metadata.sql"]
 
 
 def load_docs_cfg() -> dict:

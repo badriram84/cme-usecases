@@ -3,6 +3,7 @@
 --   rate: PDF rate differs from rate_used by more than ${doc_rate_tol}; gap = rate difference x billed units (per 1,000 for cpm) x (1 - commission).
 --   spots: a station PDF spot with no as-run row; gap = the PDF rate of those spots.
 -- Band like L11: percent of the amount at stake over the billed amount (rate) or over the PDF's own listed total (spots).
+-- Billing side is netted: credit memo rows cancel the billed rows they reverse; the PDF is compared with what is still billed (re-bills).
 -- Placeholders: ${catalog}, ${schema}, ${billed_green_max_pct}, ${billed_green_abs_max}, ${billed_amber_max_pct}, ${doc_rate_tol}.
 
 DELETE FROM ${catalog}.${schema}.gold_gap_findings WHERE gap_code = 'L13';
@@ -11,12 +12,20 @@ CREATE OR REPLACE TEMP VIEW l13_parts AS
 WITH d AS (
   SELECT l.*, regexp_replace(upper(l.order_line_id), '[^A-Z0-9]', '') AS k
   FROM ${catalog}.${schema}.silver_invoice_doc_lines l WHERE l.checks_passed
+), billed AS (
+  -- billing position after credits and re-bills (U1-D1): rows with the same invoice, rate, units, amount and month are one position;
+  -- each credit memo row cancels one billed row, so a reversed original is dropped and its re-bill stays.
+  SELECT i.*,
+         SUM(CASE WHEN COALESCE(i.credit_memo_flag, false) THEN -1 ELSE 1 END) OVER (PARTITION BY i.invoice_id, i.rate_used, i.billed_units, i.billed_amount, trunc(i.period_start, 'MM')) AS net_rows,
+         row_number() OVER (PARTITION BY i.invoice_id, i.rate_used, i.billed_units, i.billed_amount, trunc(i.period_start, 'MM'), COALESCE(i.credit_memo_flag, false)
+                            ORDER BY (i.order_line_id IS NULL), i.invoice_line_id) AS rn
+  FROM ${catalog}.${schema}.silver_invoices i
 ), inv AS (
   SELECT i.invoice_id, o.order_line_id, trunc(i.period_start, 'MM') AS ms, i.rate_used, i.billed_units, i.billed_amount, COALESCE(i.commission_pct_used, 0) AS comm,
          o.rate_type, regexp_replace(upper(o.order_line_id), '[^A-Z0-9]', '') AS k
-  FROM ${catalog}.${schema}.silver_invoices i
+  FROM billed i
   JOIN ${catalog}.${schema}.silver_orders o ON regexp_replace(upper(i.order_line_id), '[^A-Z0-9]', '') = regexp_replace(upper(o.order_line_id), '[^A-Z0-9]', '')
-  WHERE NOT COALESCE(i.credit_memo_flag, false) AND i.rate_used IS NOT NULL AND i.billed_units > 0
+  WHERE NOT COALESCE(i.credit_memo_flag, false) AND i.rate_used IS NOT NULL AND i.billed_units > 0 AND i.rn <= i.net_rows
 ), rate AS (
   SELECT inv.order_line_id, inv.ms, 'rate' AS kind, d.doc_file, inv.billed_amount AS base_amt,
          abs(d.rate - inv.rate_used) * (CASE WHEN inv.rate_type = 'cpm' THEN inv.billed_units / 1000 ELSE inv.billed_units END) * (1 - inv.comm / 100) AS gap,

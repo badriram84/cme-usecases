@@ -53,8 +53,8 @@ def load_pdf_truth(spark, root: str, values: dict) -> None:
         spark.sql(stmt)
 
 
-def run(spark, catalog: str, schema: str, root: str, small: bool, config=None, hard_mode=None, holdout=None) -> dict:
-    ds = build_dataset(load_gen_config(config, small=small, hard_mode=hard_mode, holdout=holdout))
+def run(spark, catalog: str, schema: str, root: str, small: bool, config=None, hard_mode=None, holdout=None, seed=None) -> dict:
+    ds = build_dataset(load_gen_config(config, small=small, hard_mode=hard_mode, holdout=holdout, seed=seed))
     print("generated:", ds.stats)
     files = write_all(ds, root)
     print(f"files written under {root}")
@@ -96,6 +96,7 @@ def main() -> None:
                    help="hard-mode data (noise, edge bands, decoys); default = hard_mode in config/uc1/gen.yaml")
     p.add_argument("--holdout", choices=["true", "false", "v1", "v2", "default"], default="default",
                    help="hard mode only (v1/v2 = which held-out set): add the held-out blind decoys (decoys_holdout.py), scored once in the holdout suite")
+    p.add_argument("--seed", type=int, default=None, help="override the generator seed in config/uc1/gen.yaml (0 = keep it)")
     p.add_argument("--root", default=None, help="output root (default: the Volume root)")
     a = p.parse_args()
     from pyspark.sql import SparkSession
@@ -103,7 +104,7 @@ def main() -> None:
     root = a.root or f"/Volumes/{a.catalog}/{a.schema}/{a.volume}/"
     run(spark, a.catalog, a.schema, root, a.small or a.scale == "small",
         hard_mode=None if a.hard_mode == "default" else a.hard_mode == "true",
-        holdout=None if a.holdout == "default" else (a.holdout if a.holdout in ("v1", "v2") else a.holdout == "true"))
+        holdout=None if a.holdout == "default" else (a.holdout if a.holdout in ("v1", "v2") else a.holdout == "true"), seed=a.seed or None)
 
 
 if __name__ == "__main__":
