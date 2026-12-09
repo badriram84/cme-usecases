@@ -1,7 +1,7 @@
-"""Generic reviewer labels: no email or user name is ever shown on screen. The real identity is still what gets stored (audit); only the display is masked. No Streamlit."""
+"""Generic reviewer labels (shared by both apps): no email or user name is ever shown on screen. The real identity is still what gets stored (audit); only the display is masked. No Streamlit."""
 import re
 
-EMAIL = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
+EMAIL = re.compile(r"[\w.+'-]+\x40[\w-]+(?:\.[\w-]+)+")
 
 
 class Reviewers:

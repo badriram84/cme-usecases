@@ -68,7 +68,7 @@ def test_no_dollar_pair_and_no_email_on_screen():
         assert not re.search(r"""["']\$["']\s*\+|\$\$|f["'][^"']*\$\$""", t), p
         if p.parent.name == "pages":
             assert "st.dataframe(" not in t and "ui.user()" not in re.sub(r"lakebase\.\w+\([^)]*ui\.user\(\)[^)]*\)", "", t), p
-    ident = (app / "services" / "identity.py").read_text(encoding="utf-8")
+    ident = (ROOT / "src" / "core" / "identity.py").read_text(encoding="utf-8")
     ns = {}
     exec(ident, ns)
     r = ns["Reviewers"]("someone@example.com")

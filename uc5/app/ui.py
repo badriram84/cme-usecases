@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 
 from services import events as ev_service
-from services.identity import Reviewers, dollars  # noqa: F401  (dollars: re-exported for the pages)
+from core.identity import Reviewers, dollars  # noqa: F401  (dollars: re-exported for the pages)
 
 
 def user() -> str:

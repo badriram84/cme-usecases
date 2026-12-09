@@ -4,7 +4,7 @@ import re
 import pandas as pd
 import streamlit as st
 
-from services.identity import Reviewers
+from core.identity import Reviewers
 
 
 def user() -> str:

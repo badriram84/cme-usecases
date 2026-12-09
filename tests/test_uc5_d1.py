@@ -17,7 +17,8 @@ sys.path.insert(0, str(APP))
 sys.path.insert(0, str(Path(__file__).parent))
 
 from core import llm  # noqa: E402
-from services import identity, llm as svc, probes, timeouts  # noqa: E402
+from core import identity  # noqa: E402
+from services import llm as svc, probes, timeouts  # noqa: E402
 from uc5_venue_studio.gen.model import build_dataset, load_gen_config  # noqa: E402
 from uc5_venue_studio.llm.edits import propose_edits  # noqa: E402
 from uc5_venue_studio.manifest.inputs import inputs_from_dataset  # noqa: E402
