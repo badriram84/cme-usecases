@@ -123,7 +123,10 @@ def build_dataset(cfg: dict) -> Dataset:
     if cfg["hard_mode"]:
         apply_blind_tables(cfg, tables, dec, lms)
         if cfg["hard"].get("holdout", {}).get("enabled"):
-            from uc1_ad_revenue.gen.decoys_holdout import plant_holdout   # written blind (U1-4a.1); off unless the holdout switch is on
+            if cfg["hard"]["holdout"].get("set", "v1") == "v2":
+                from uc1_ad_revenue.gen.decoys_holdout_v2 import plant_holdout_v2 as plant_holdout   # written blind (U1-5)
+            else:
+                from uc1_ad_revenue.gen.decoys_holdout import plant_holdout   # written blind (U1-4a.1); off unless the holdout switch is on
             reg.sync(truth.to_frame(), "truth")     # truth lines and invoices are blocked as a whole; decoys already claimed their invoices
             dec["decoys"] = list(dec["decoys"]) + plant_holdout(cfg, lms, tables, reg)
 

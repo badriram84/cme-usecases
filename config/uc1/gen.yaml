@@ -64,7 +64,7 @@ hard:
   # the data, minimum 1); `kinds` switches single kinds off (all on by default).
   # Held-out decoys (gen/decoys_holdout.py): written blind by a separate agent, scored once in the holdout suite (never in the main decoy count).
   # Off by default; the uc1_generate holdout parameter switches it on. per_kind at full scale (scaled, minimum 1).
-  holdout: {enabled: false, per_kind: 8}
+  holdout: {enabled: false, set: v1, per_kind: 8}   # set: v1 = decoys_holdout.py (U1-4a.1); v2 = decoys_holdout_v2.py (U1-5, ids H2_*), picked by --holdout v1|v2
   blind_decoys:
     enabled: true
     per_kind: 10
