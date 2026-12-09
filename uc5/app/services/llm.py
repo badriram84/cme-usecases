@@ -42,6 +42,20 @@ def block_words(codes: list) -> list[str]:
     return [f"{c}: {CODE_WORDS.get(c, 'a manifest check failed')}" for c in codes]
 
 
+def wait_s() -> float:
+    return float(settings.app_cfg()["llm_wait_s"])
+
+
+def preview_edit_timed(store, version_id: int, text: str, tier: str, user: str, request_id: str, today: dt.date | None = None):
+    """preview_edit, but the screen stops waiting after llm_wait_s seconds: then (a proposal that says so in plain words, no rows). Nothing is changed."""
+    from services.timeouts import run_with_timeout
+    from uc5_venue_studio.llm.edits import EditProposal
+    done, got = run_with_timeout(lambda: preview_edit(store, version_id, text, tier, user, request_id, today), wait_s())
+    if done:
+        return got
+    return EditProposal("rephrase", reason=settings.app_cfg()["timeout_texts"]["edit"].format(seconds=int(wait_s())), block="timeout", text=text), []
+
+
 def preview_edit(store, version_id: int, text: str, tier: str, user: str, request_id: str, today: dt.date | None = None):
     """(EditProposal, call rows). Nothing is saved. Rows are already appended to llm_calls."""
     from core import llm
@@ -54,8 +68,16 @@ def preview_edit(store, version_id: int, text: str, tier: str, user: str, reques
     return p, rows
 
 
-def apply_edit(store, version_id: int, proposal, user: str):
-    """Save the previewed edits as a new draft version (the engine re-checks them; all-or-nothing). Returns the new version meta."""
+def apply_edit(store, version_id: int, proposal, user: str, today: dt.date | None = None):
+    """Save the previewed edits as a new draft version (the engine re-checks them; all-or-nothing). Returns the new version meta.
+    Only a clean preview is applied, and every field is traced to the request words again here: an edit whose provenance fails is never applied."""
+    from core import llm
+    from uc5_venue_studio.llm.resolvers import provenance_resolvers
+    if proposal.status != "preview" or not proposal.edits:
+        raise ValueError(f"only a clean preview can be applied (this one is '{proposal.status}')")
+    bad = llm.check_provenance(proposal.edits, proposal.text, provenance_resolvers(today or dt.date.today(), store.get(version_id).state.event_date))
+    if bad:
+        raise ValueError("not applied: these fields cannot be traced to the request words: " + ", ".join(dict.fromkeys(b.field for b in bad)))
     from uc5_venue_studio.manifest.checks import load_check_config
     from uc5_venue_studio.manifest.ops import apply_ops
     res = apply_ops(store, version_id, proposal.edits, created_by=user, note=f"plain-English edit: {proposal.text[:200]}", cfg=load_check_config())
@@ -65,6 +87,14 @@ def apply_edit(store, version_id: int, proposal, user: str):
 
 
 _WHY: dict = {}
+
+
+def why_this_price_timed(card: dict, tier: str, request_id: str):
+    """why_this_price with the same wait limit: on a timeout the template explanation is returned (source fallback, kind timeout), not cached."""
+    from services.timeouts import run_with_timeout
+    from uc5_venue_studio.llm.explain import timeout_fallback
+    done, got = run_with_timeout(lambda: why_this_price(card, tier, request_id), wait_s())
+    return got if done else (timeout_fallback(card, int(wait_s())), [], False)
 
 
 def why_this_price(card: dict, tier: str, request_id: str):

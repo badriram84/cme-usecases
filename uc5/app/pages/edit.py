@@ -26,7 +26,7 @@ if ev:
     text = st.text_area("What should change?", key="edit_text", height=80)
     if st.button("Preview", type="primary") and text.strip():
         with st.spinner("Reading your request..."):
-            p, rows = llm_service.preview_edit(lakebase.store(), base["version_id"], text, ui.tier(), ui.user(), f"app:{uuid.uuid4().hex[:8]}")
+            p, rows = llm_service.preview_edit_timed(lakebase.store(), base["version_id"], text, ui.tier(), ui.user(), f"app:{uuid.uuid4().hex[:8]}")
         ui.session_rows().extend(rows)
         st.session_state["proposal"] = (p, base["version_id"])
     got = st.session_state.get("proposal")
@@ -35,7 +35,7 @@ if ev:
         if p.status == "clarify":
             st.info(f"Question: {p.question}")
         elif p.status == "rephrase":
-            st.warning(p.reason)
+            (st.error if p.block == "timeout" else st.warning)(p.reason)
         elif p.status == "blocked":
             st.error("Blocked by the manifest checks:")
             for w in llm_service.block_words(p.codes):
@@ -45,15 +45,19 @@ if ev:
             st.subheader("What I understood")
             for d in llm_service.describe_edits(p.sourced):
                 st.markdown(f"**{d['title']}**")
-                st.dataframe(pd.DataFrame(d["fields"]), hide_index=True, use_container_width=True)
+                ui.table(pd.DataFrame(d["fields"]), hide_index=True, use_container_width=True)
             st.subheader("Preview")
             st.write(f"{p.diff_summary['seats_changed']} seats change: " + ", ".join(f"{k}: {v}" for k, v in p.diff_summary["transitions"].items()))
-            st.dataframe(pd.DataFrame(p.diff[:200]), hide_index=True, use_container_width=True)
+            ui.table(pd.DataFrame(p.diff[:200]), hide_index=True, use_container_width=True)
             if p.warnings:
                 st.warning("Existing problems the edit touches: " + "; ".join(llm_service.block_words(sorted({c for w in p.warnings for c in w['codes']}))))
             else:
                 st.success("Manifest checks M1-M11: no new problems.")
             if st.button("Apply (creates a new version)"):
-                new = llm_service.apply_edit(lakebase.store(), vid, p, ui.user())
-                st.session_state.pop("proposal")
-                st.success(f"Saved as v{new['version_no']} (draft).")
+                try:
+                    new = llm_service.apply_edit(lakebase.store(), vid, p, ui.user())
+                except ValueError as e:
+                    st.error(str(e))
+                else:
+                    st.session_state.pop("proposal")
+                    st.success(f"Saved as v{new['version_no']} (draft).")

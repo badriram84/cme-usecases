@@ -11,6 +11,9 @@ tiers:
     max_tokens_in: 2300
     max_tokens_out: 1600
     reasoning_effort: low
+# Per-feature output budget (tokens); a feature not listed uses its tier's max_tokens_out. Every logged call row carries the budget it ran under (max_out).
+features:
+  edits: {max_tokens_out: 350}
 # Serving client: per-attempt timeout and SDK retries. A normal reply takes 1-3 s; eval runs showed a few calls hanging 60-120 s each.
 client: {timeout_s: 20, max_retries: 2}
 retry:

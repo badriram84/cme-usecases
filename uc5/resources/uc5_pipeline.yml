@@ -1,0 +1,62 @@
+# One job for the demo: the same task code as the single development jobs (uc5_generate ... uc5_score), chained in order.
+resources:
+  jobs:
+    uc5_pipeline:
+      name: uc5_pipeline
+      max_concurrent_runs: 1
+      parameters:
+        - name: days_out
+          default: "${var.days_out}"
+        - name: run_ai_forecast
+          default: "false"
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - pyyaml
+              - "databricks-sdk>=0.171.0"
+              - "psycopg[binary]"
+              - mlflow
+      tasks:
+        - task_key: Generate_season_data
+          description: Generate season data
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/uc5_venue_studio/jobs/generate.py
+            parameters: [--catalog, "${var.catalog}", --schema, "${var.schema}", --volume, raw, --scale, "${var.gen_scale}", --hard-mode, "${var.hard_mode}"]
+        - task_key: Build_seat_manifests
+          description: Build seat manifests
+          depends_on: [{task_key: Generate_season_data}]
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/uc5_venue_studio/jobs/build_manifest.py
+            parameters: [--catalog, "${var.catalog}", --schema, "${var.schema}", --user, "${var.lakebase_user}", --as-of-date, "${var.as_of_date}"]
+        - task_key: Forecast_sales
+          description: Forecast sales
+          depends_on: [{task_key: Build_seat_manifests}]
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/uc5_venue_studio/jobs/forecast.py
+            parameters: [--catalog, "${var.catalog}", --schema, "${var.schema}", --warehouse-id, "${var.warehouse_id}", --days-out, "{{job.parameters.days_out}}", --run-ai-forecast, "{{job.parameters.run_ai_forecast}}"]
+        - task_key: Recommend_prices
+          description: Recommend prices
+          depends_on: [{task_key: Forecast_sales}]
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/uc5_venue_studio/jobs/price.py
+            parameters: [--catalog, "${var.catalog}", --schema, "${var.schema}", --days-out, "{{job.parameters.days_out}}"]
+        - task_key: Plan_allotments
+          description: Plan allotments
+          depends_on: [{task_key: Recommend_prices}]
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/uc5_venue_studio/jobs/allot.py
+            parameters: [--catalog, "${var.catalog}", --schema, "${var.schema}", --days-out, "{{job.parameters.days_out}}"]
+        - task_key: Score_against_truth
+          description: Score against truth
+          depends_on: [{task_key: Plan_allotments}]
+          environment_key: default
+          spark_python_task:
+            python_file: ../../src/uc5_venue_studio/jobs/score.py
+            parameters: [--catalog, "${var.catalog}", --schema, "${var.schema}", --volume, raw]

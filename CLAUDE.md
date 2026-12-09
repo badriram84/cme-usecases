@@ -35,6 +35,8 @@ Two use cases on Databricks sharing one core library:
 
 - App deploy (UC5 Studio): `powershell -File scripts/deploy_uc5_app.ps1` (vendors src/ and config/ into uc5/app, `bundle deploy`, then `databricks apps deploy cme-uc5-studio`). `uc5_app_smoke` runs as the deploying user: Free Edition refuses `run_as` the app's service principal (403, needs servicePrincipal.user); a Diagnostics page in the app is the open alternative.
 
+- UC5 demo set (U5-D1): job `uc5_pipeline` chains the existing task files (single jobs stay for development); dashboard `uc5/dashboards/season_view.lvdash.json` deploys with the bundle (`uc5/resources/uc5_dashboard.yml`, catalog and schema from variables); `python scripts/create_uc5_genie.py` creates the Genie space once; run sheet in `docs/uc5_demo_script.md`. App text never shows an email (`ui.table`, `ui.who`), model waits are capped by `config/uc5/app.yaml`, edit calls have a 350-token output budget (`features:` in `config/llm.yaml`).
+
 ## Layout
 - `uc1/databricks.yml`, `uc1/resources/*.yml` (bundle cme_uc1_ad_revenue) and `uc5/databricks.yml`, `uc5/resources/*.yml` (bundle cme_uc5_venue_studio): bundles and jobs
 - `src/<pkg>/jobs/*.py`: job entry points

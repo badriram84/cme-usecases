@@ -434,7 +434,7 @@ def test_bundles_are_separate_and_job_names_do_not_overlap():
     for uc in ("uc1", "uc5"):
         jobs = {}
         for f in (ROOT / uc / "resources").glob("*.yml"):
-            jobs.update(yaml.safe_load(f.read_text(encoding="utf-8").replace("\r\n", "\n"))["resources"]["jobs"])
+            jobs.update(yaml.safe_load(f.read_text(encoding="utf-8").replace("\r\n", "\n"))["resources"].get("jobs", {}))
         names[uc] = {j["name"] for j in jobs.values()}
         assert yaml.safe_load((ROOT / uc / "databricks.yml").read_text(encoding="utf-8"))["bundle"]["name"].startswith(f"cme_{uc}_")
     assert not names["uc1"] & names["uc5"]
