@@ -65,7 +65,7 @@ def run(spark, catalog: str, schema: str, mode: str, params: dict | None = None,
                f"FROM {fq}.truth_decoys_planted")
     ledger = q(f"SELECT order_line_id, CAST(invoice_period AS STRING) AS invoice_period, "
                f"CAST(billable_amt AS DOUBLE) AS billable_amt FROM {fq}.gold_revenue_ledger")
-    rows = scoring.score_all(findings, truth, decoys, ledger)
+    rows = scoring.score_all(findings, truth, decoys, ledger, any_findings=findings_all)
     planted = q(f"SELECT doc_file, kind, invoice_id, order_line_id, invoice_period, expected_gap_amt, expect FROM {fq}.truth_pdf_planted")
     drows = SD.l13_rows(findings_all, planted) if len(planted) else []
     rows = rows + [{**r, "truth_source": r["truth_source"]} for r in drows]

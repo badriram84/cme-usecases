@@ -83,8 +83,10 @@ class Dataset:
     stats: dict = field(default_factory=dict)
 
 
-def load_gen_config(path=None, small: bool = False, hard_mode=None, holdout=None) -> dict:
+def load_gen_config(path=None, small: bool = False, hard_mode=None, holdout=None, seed=None) -> dict:
     cfg = yaml.safe_load(Path(path or CONFIG_PATH).read_text(encoding="utf-8"))
+    if seed is not None:
+        cfg["seed"] = int(seed)
     cfg["hard_mode"] = bool(cfg.get("hard_mode", False) if hard_mode is None else hard_mode)
     if holdout is not None:
         h = cfg.setdefault("hard", {}).setdefault("holdout", {})

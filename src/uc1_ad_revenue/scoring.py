@@ -54,7 +54,7 @@ def _keys(df, code_col=None):
     return set(tuple(map(str, r)) for r in df[cols].values) if len(df) else set()
 
 
-def score_all(findings, truth, decoys, ledger) -> list[dict]:
+def score_all(findings, truth, decoys, ledger, any_findings=None) -> list[dict]:
     """findings: order_line_id, invoice_period, gap_code, gap_amt, confidence. truth: + expected_gap_amt, source.
     decoys: order_line_id, invoice_period, looks_like_code. ledger: order_line_id, invoice_period, billable_amt."""
     f = _n(findings.dropna(subset=["order_line_id"]))
@@ -68,6 +68,8 @@ def score_all(findings, truth, decoys, ledger) -> list[dict]:
     planted, noise_t = t[t["source"] == "planted"], t[t["source"] == "noise"]
     f["_k"] = [tuple(map(str, r)) for r in f[KEYS + ["gap_code"]].values]      # line-month + code: decoys and noise are line-level
     all_k = set(f["_k"])
+    af = _n(any_findings.dropna(subset=["order_line_id"])) if any_findings is not None else f       # every code incl. L13
+    any_k = {tuple(map(str, r)) for r in af[KEYS].values}                                              # any code on the line-month (U1-D1)
     is_decoy = f["_k"].isin(_keys(d_all, "looks_like_code"))
     f["_tk"] = [(a, b) for a, b in zip(f[MK], f["gap_code"])]                  # truth match key + code
     f_plant = f[~is_decoy]                        # findings scored against all truth (planted + noise source)
@@ -123,6 +125,8 @@ def score_all(findings, truth, decoys, ledger) -> list[dict]:
             dd = d_hold if kind == "ALL" else d_hold[d_hold["kind"] == kind]
             flagged = sum(tuple(map(str, r)) in all_k for r in dd[KEYS + ["looks_like_code"]].values)
             rows.append(_row("holdout", kind, "ALL" if kind == "ALL" else dd["looks_like_code"].iloc[0], None, len(dd), flagged, flagged))
+            any_flagged = sum(tuple(map(str, r)) in any_k for r in dd[KEYS].values)      # any-code: a finding with any code on the decoy's line-month
+            rows.append(_row("holdout_any", kind, "ALL" if kind == "ALL" else dd["looks_like_code"].iloc[0], None, len(dd), any_flagged, any_flagged))
 
     # noise: findings on lines with no truth gap (planted or noise) and no decoy
     truth_lines = _keys(t) | _keys(d_all)
