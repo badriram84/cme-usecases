@@ -1,0 +1,448 @@
+{
+ "datasets": [
+  {
+   "name": "d_funnel",
+   "displayName": "Booked to paid",
+   "queryLines": [
+    "SELECT stage, CAST(amt AS DOUBLE) AS amt FROM (\n",
+    "  SELECT 1 AS o, '1 Booked' AS stage, SUM(booked_amt) AS amt FROM gold_revenue_ledger UNION ALL\n",
+    "  SELECT 2, '2 Served (ad server)', SUM(served_amt) FROM gold_revenue_ledger UNION ALL\n",
+    "  SELECT 3, '3 Verified (3rd party)', SUM(verified_amt) FROM gold_revenue_ledger UNION ALL\n",
+    "  SELECT 4, '4 Billable', SUM(billable_amt) FROM gold_revenue_ledger UNION ALL\n",
+    "  SELECT 5, '5 Billed', SUM(billed_amt) FROM gold_revenue_ledger UNION ALL\n",
+    "  SELECT 6, '6 Paid', SUM(paid_amt) FROM gold_revenue_ledger) ORDER BY o\n"
+   ]
+  },
+  {
+   "name": "d_code",
+   "displayName": "Recoverable by rule code",
+   "queryLines": [
+    "SELECT gap_code, CAST(SUM(recoverable_amt) AS DOUBLE) AS recoverable_usd FROM gold_findings_priority GROUP BY gap_code ORDER BY 2 DESC\n"
+   ]
+  },
+  {
+   "name": "d_adv",
+   "displayName": "Recoverable by advertiser",
+   "queryLines": [
+    "SELECT o.advertiser_name, CAST(SUM(f.recoverable_amt) AS DOUBLE) AS recoverable_usd\n",
+    "FROM gold_findings_priority f JOIN (SELECT order_line_id, MAX(advertiser_name) AS advertiser_name FROM silver_orders GROUP BY order_line_id) o ON o.order_line_id = f.order_line_id\n",
+    "GROUP BY o.advertiser_name ORDER BY 2 DESC LIMIT 10\n"
+   ]
+  },
+  {
+   "name": "d_age",
+   "displayName": "Cases by age and priority",
+   "queryLines": [
+    "SELECT CASE WHEN age < 31 THEN '0-30 days' WHEN age < 61 THEN '31-60 days' WHEN age < 91 THEN '61-90 days' ELSE '91+ days' END AS age_band,\n",
+    "       CASE WHEN p >= 1000 THEN 'High (1000+)' WHEN p >= 100 THEN 'Medium (100-999)' ELSE 'Low (under 100)' END AS priority_band, COUNT(*) AS cases\n",
+    "FROM (SELECT COALESCE(order_line_id, finding_id) AS k, gap_code, MAX(age_days) AS age, MAX(priority_score) AS p FROM gold_findings_priority GROUP BY 1, 2)\n",
+    "GROUP BY 1, 2 ORDER BY 1, 2\n"
+   ]
+  },
+  {
+   "name": "d_pdf",
+   "displayName": "PDF checks",
+   "queryLines": [
+    "SELECT 1 AS o, 'Lines read' AS what, CASE read_by WHEN 'table_code' THEN 'by code (table)' ELSE concat('by LLM (', read_by, ')') END AS how, COUNT(*) AS n FROM silver_invoice_doc_lines GROUP BY read_by\n",
+    "UNION ALL SELECT 2, 'Headers read', concat('by LLM (', tier, ')'), COUNT(*) FROM silver_invoice_docs GROUP BY tier\n",
+    "UNION ALL SELECT 3, 'Queued for a person', reason, COUNT(*) FROM silver_doc_review_queue GROUP BY reason ORDER BY 1, 3\n"
+   ]
+  },
+  {
+   "name": "d_llm",
+   "displayName": "LLM usage",
+   "queryLines": [
+    "SELECT feature, tier, COUNT(*) AS calls, SUM(tokens_in) AS tokens_in, SUM(tokens_out) AS tokens_out, CAST(ROUND(SUM(est_cost), 4) AS DOUBLE) AS est_cost_usd\n",
+    "FROM llm_calls GROUP BY feature, tier ORDER BY feature, tier\n"
+   ]
+  }
+ ],
+ "pages": [
+  {
+   "name": "quarter",
+   "displayName": "Quarter view",
+   "pageType": "PAGE_TYPE_CANVAS",
+   "layout": [
+    {
+     "widget": {
+      "name": "w_funnel",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "d_funnel",
+         "fields": [
+          {
+           "name": "stage",
+           "expression": "`stage`"
+          },
+          {
+           "name": "amt",
+           "expression": "`amt`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 3,
+       "widgetType": "bar",
+       "encodings": {
+        "x": {
+         "fieldName": "stage",
+         "scale": {
+          "type": "categorical"
+         },
+         "displayName": "Stage"
+        },
+        "y": {
+         "scale": {
+          "type": "quantitative"
+         },
+         "fields": [
+          {
+           "fieldName": "amt",
+           "displayName": "US dollars"
+          }
+         ]
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Booked, served, verified, billable, billed, paid (one quarter, US dollars)"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 0,
+      "width": 6,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "w_code",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "d_code",
+         "fields": [
+          {
+           "name": "gap_code",
+           "expression": "`gap_code`"
+          },
+          {
+           "name": "recoverable_usd",
+           "expression": "`recoverable_usd`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 3,
+       "widgetType": "bar",
+       "encodings": {
+        "x": {
+         "fieldName": "gap_code",
+         "scale": {
+          "type": "categorical"
+         },
+         "displayName": "Rule code"
+        },
+        "y": {
+         "scale": {
+          "type": "quantitative"
+         },
+         "fields": [
+          {
+           "fieldName": "recoverable_usd",
+           "displayName": "Recoverable US dollars"
+          }
+         ]
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Recoverable dollars by rule code"
+       }
+      }
+     },
+     "position": {
+      "x": 6,
+      "y": 0,
+      "width": 6,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "w_adv",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "d_adv",
+         "fields": [
+          {
+           "name": "advertiser_name",
+           "expression": "`advertiser_name`"
+          },
+          {
+           "name": "recoverable_usd",
+           "expression": "`recoverable_usd`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 3,
+       "widgetType": "bar",
+       "encodings": {
+        "x": {
+         "fieldName": "advertiser_name",
+         "scale": {
+          "type": "categorical"
+         },
+         "displayName": "Advertiser"
+        },
+        "y": {
+         "scale": {
+          "type": "quantitative"
+         },
+         "fields": [
+          {
+           "fieldName": "recoverable_usd",
+           "displayName": "Recoverable US dollars"
+          }
+         ]
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Recoverable dollars by advertiser (top 10)"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 6,
+      "width": 6,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "w_age",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "d_age",
+         "fields": [
+          {
+           "name": "age_band",
+           "expression": "`age_band`"
+          },
+          {
+           "name": "priority_band",
+           "expression": "`priority_band`"
+          },
+          {
+           "name": "cases",
+           "expression": "`cases`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 3,
+       "widgetType": "bar",
+       "encodings": {
+        "x": {
+         "fieldName": "age_band",
+         "scale": {
+          "type": "categorical"
+         },
+         "displayName": "Age of the invoice month"
+        },
+        "y": {
+         "fieldName": "cases",
+         "scale": {
+          "type": "quantitative"
+         },
+         "displayName": "Cases"
+        },
+        "color": {
+         "fieldName": "priority_band",
+         "scale": {
+          "type": "categorical"
+         },
+         "displayName": "Priority"
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Review cases by age band and priority"
+       }
+      }
+     },
+     "position": {
+      "x": 6,
+      "y": 6,
+      "width": 6,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "w_pdf",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "d_pdf",
+         "fields": [
+          {
+           "name": "what",
+           "expression": "`what`"
+          },
+          {
+           "name": "how",
+           "expression": "`how`"
+          },
+          {
+           "name": "n",
+           "expression": "`n`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "what",
+          "displayName": "what"
+         },
+         {
+          "fieldName": "how",
+          "displayName": "how"
+         },
+         {
+          "fieldName": "n",
+          "displayName": "n"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Invoice PDF checks: read by code or LLM, and queued with reasons"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 12,
+      "width": 6,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "w_llm",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "d_llm",
+         "fields": [
+          {
+           "name": "feature",
+           "expression": "`feature`"
+          },
+          {
+           "name": "tier",
+           "expression": "`tier`"
+          },
+          {
+           "name": "calls",
+           "expression": "`calls`"
+          },
+          {
+           "name": "tokens_in",
+           "expression": "`tokens_in`"
+          },
+          {
+           "name": "tokens_out",
+           "expression": "`tokens_out`"
+          },
+          {
+           "name": "est_cost_usd",
+           "expression": "`est_cost_usd`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "feature",
+          "displayName": "feature"
+         },
+         {
+          "fieldName": "tier",
+          "displayName": "tier"
+         },
+         {
+          "fieldName": "calls",
+          "displayName": "calls"
+         },
+         {
+          "fieldName": "tokens_in",
+          "displayName": "tokens_in"
+         },
+         {
+          "fieldName": "tokens_out",
+          "displayName": "tokens_out"
+         },
+         {
+          "fieldName": "est_cost_usd",
+          "displayName": "est_cost_usd"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "LLM usage: calls, tokens, estimated cost (US dollars)"
+       }
+      }
+     },
+     "position": {
+      "x": 6,
+      "y": 12,
+      "width": 6,
+      "height": 6
+     }
+    }
+   ]
+  }
+ ]
+}

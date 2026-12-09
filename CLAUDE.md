@@ -37,6 +37,8 @@ Two use cases on Databricks sharing one core library:
 
 - UC5 demo set (U5-D1): job `uc5_pipeline` chains the existing task files (single jobs stay for development); dashboard `uc5/dashboards/season_view.lvdash.json` deploys with the bundle (`uc5/resources/uc5_dashboard.yml`, catalog and schema from variables); `python scripts/create_uc5_genie.py` creates the Genie space once; run sheet in `docs/uc5_demo_script.md`. App text never shows an email (`ui.table`, `ui.who`), model waits are capped by `config/uc5/app.yaml`, edit calls have a 350-token output budget (`features:` in `config/llm.yaml`).
 
+- UC1 demo set (U1-D1): job `uc1_pipeline` chains generate, doc_parse, build, score (single jobs stay for development); dashboard `uc1/dashboards/revenue_view.lvdash.json` deploys with the bundle (`uc1/resources/uc1_dashboard.yml`) and is published by `databricks lakeview publish <id> --warehouse-id <id> --embed-credentials`; `python scripts/create_uc1_genie.py` creates the Genie space once; run sheet `docs/uc1_demo_script.md`, numbers `docs/uc1_demo_numbers.md`. The uc1 target has no `mode: development` so job, dashboard and app names carry no "[dev username]" prefix. Deploy the demo data with `--var hard_mode=true --var holdout=v2`; `scripts/deploy_uc1_app.ps1` deploys with the variable defaults (false), so redeploy with those vars afterwards. `--var gen_seed=<n>` runs uc1_generate on another seed (0 = the seed in `config/uc1/gen.yaml`); holdout v2 scoring has a same-code and an any-code count (`holdout`, `holdout_any` suites).
+
 ## Layout
 - `uc1/databricks.yml`, `uc1/resources/*.yml` (bundle cme_uc1_ad_revenue) and `uc5/databricks.yml`, `uc5/resources/*.yml` (bundle cme_uc5_venue_studio): bundles and jobs
 - `src/<pkg>/jobs/*.py`: job entry points

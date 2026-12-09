@@ -58,7 +58,8 @@ variables:
 
 targets:
   dev:
-    mode: development
+    # No `mode: development`: that mode puts "[dev username] " in front of every job and dashboard name (an empty name_prefix is ignored).
+    # Without it, names are shown as written. Cost: no paused schedules or max_concurrent_runs=4 preset (no job here has a schedule).
     default: true
     workspace:
       host: https://dbc-e3dc4a5e-15bf.cloud.databricks.com
