@@ -1,0 +1,8 @@
+resources:
+  dashboards:
+    uc5_season_view:
+      display_name: "Venue Pricing Studio — season view"
+      file_path: ../dashboards/season_view.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      dataset_catalog: ${var.catalog}
+      dataset_schema: ${var.schema}

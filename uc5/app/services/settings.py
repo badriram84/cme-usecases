@@ -8,6 +8,13 @@ def cfg() -> dict:
     return load_config()
 
 
+def app_cfg() -> dict:
+    """config/uc5/app.yaml: how long a screen waits for the model, and the texts shown on a timeout."""
+    import yaml
+    from services import paths
+    return yaml.safe_load((paths.ROOT / "config" / "uc5" / "app.yaml").read_text(encoding="utf-8"))
+
+
 def catalog_schema() -> tuple[str, str]:
     c = cfg()
     return c["catalog"], c["uc5"]["schema"]

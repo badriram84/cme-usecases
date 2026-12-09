@@ -56,6 +56,11 @@ def _fallback(card, reason, kind="other", **extra):
     return {"text": T.deterministic_explanation(card), "source": "fallback", "reason": reason, "kind": kind, "unknown_numbers": [], "template": None, **extra}
 
 
+def timeout_fallback(card, seconds) -> dict:
+    """The template explanation for a screen that stopped waiting for the model (no model text, nothing to render-check)."""
+    return _fallback(card, f"the model took longer than {seconds} s", "timeout")
+
+
 def explain(card: dict, llm_cfg: dict, log, client=None, request_id: str | None = None, tier_name: str = "small") -> dict:
     """{'text', 'source': 'llm'|'fallback', 'reason', 'template' (the model's text with placeholders), 'banned'}. The shown text always passes check_shown."""
     tier = llm.get_tier(llm_cfg, tier_name)

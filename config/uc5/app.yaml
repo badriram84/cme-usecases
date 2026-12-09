@@ -1,0 +1,5 @@
+# Manifest Studio app (UC5): how long a screen waits for the model before it says so and shows a template. A normal reply takes 1-3 s; p95 was about 61 s.
+llm_wait_s: 25
+timeout_texts:
+  edit: "The model took longer than {seconds} seconds, so nothing was read and nothing was changed. Try again, or type the request in this shape: Kill section ___ row ___ seats ___ to ___, reason ___ (or: Hold section ___ row ___ seats ___ to ___ for the ___ until a date)."
+  explain: "The model took longer than {seconds} seconds, so the standard template explanation is shown. Press Explain to try the model again."

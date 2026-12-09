@@ -34,13 +34,13 @@ class CallLog:
     """Rows for the per-use-case Delta table llm_calls; flush() appends them."""
 
     def __init__(self, cfg: dict):
-        self.cfg, self.rows = cfg, []
+        self.cfg, self.rows, self.max_out = cfg, [], None      # max_out = the output budget of the call being logged (run_policy sets it)
 
     def add(self, feature, tier, model, attempt, tokens_in, tokens_out, latency_ms, outcome, request_id=None):
         self.rows.append({"ts": datetime.now(timezone.utc).replace(tzinfo=None), "feature": feature, "tier": tier, "model": model,
                           "attempt": int(attempt), "tokens_in": int(tokens_in), "tokens_out": int(tokens_out), "latency_ms": int(latency_ms),
                           "outcome": outcome, "est_cost": est_cost(self.cfg, model, tokens_in, tokens_out), "request_id": request_id,
-                          "est_dbu": est_dbu(self.cfg, model, tokens_in, tokens_out)})
+                          "est_dbu": est_dbu(self.cfg, model, tokens_in, tokens_out), "max_out": self.max_out})
 
     def flush(self, spark, insert_sql: str, values: dict) -> int:
         """Stage the rows as the temp view stg_llm_calls and run the use case's INSERT file. est_dbu is written only when the table has the
@@ -81,15 +81,17 @@ def run_policy(feature: str, steps: list, build_messages, validate, cfg: dict, l
     build_messages(error_or_None) -> chat messages; validate(parsed) -> list of error strings (also raise ValueError for bad shape).
     Every attempt is logged (outcome ok / invalid / error:<type>). A failed attempt's errors go into the next prompt when its step asks."""
     res, last, jump = PolicyResult(), None, None
+    cap = max_out or ((cfg.get("features") or {}).get(feature) or {}).get("max_tokens_out")      # per-feature output budget (config/llm.yaml `features:`)
     for n, (tier_name, feedback) in enumerate(steps, 1):
         if jump and tier_name != jump:
             continue
         jump = None
         tier = get_tier(cfg, tier_name)
+        log.max_out = int(cap or tier.max_tokens_out)
         msgs = build_messages(last if feedback else None)
         t0 = clock()
         try:
-            r = base.call_endpoint(tier.endpoint, msgs, max_tokens=max_out or tier.max_tokens_out, client=client,
+            r = base.call_endpoint(tier.endpoint, msgs, max_tokens=log.max_out, client=client,
                                    reasoning_effort=tier.reasoning_effort)
         except Exception as e:  # endpoint failure: logged, next step
             last = f"endpoint error {type(e).__name__}"

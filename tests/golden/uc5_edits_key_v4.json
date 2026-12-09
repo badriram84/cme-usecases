@@ -1,0 +1,7 @@
+{
+  "_note": "Key amendments for a FUTURE v4 scoring only. The v1 and v3 files are not edited and v3 is not re-scored. Each entry replaces the expected fields named here for that id; nothing has been run against it.",
+  "amendments": {
+    "H19": {"source_file": "uc5_edits_holdout.jsonl", "expected_op_0": {"party": "team"}, "why": "The request says 'the team hold': the party is part of what was asked, so release_hold keeps party=team."},
+    "W02": {"source_file": "uc5_edits_holdout_v3.jsonl", "expected_op_0": {"reason": "other"}, "note": "lighting rig", "why": "A lighting rig is not one of the listed reasons; it is recorded as other, with the words kept in the version note."}
+  }
+}

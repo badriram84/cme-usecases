@@ -16,6 +16,6 @@ if ev:
         part = dec[dec.action == a]
         st.markdown(f"**{a.replace('_', ' ')}** ({len(part)} sections)")
         if len(part):
-            st.dataframe(part.drop(columns=["event_id", "action"]), hide_index=True, use_container_width=True)
+            ui.table(part.drop(columns=["event_id", "action"]), hide_index=True, use_container_width=True)
     st.subheader("Scheduled releases (the holder's own dates, not decisions)")
-    st.dataframe(rel.drop(columns=["event_id", "action"]), hide_index=True, use_container_width=True)
+    ui.table(rel.drop(columns=["event_id", "action"]), hide_index=True, use_container_width=True)
