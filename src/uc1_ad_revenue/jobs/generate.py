@@ -67,7 +67,7 @@ def run(spark, catalog: str, schema: str, root: str, small: bool, config=None, h
         reader.to_spark_df(spark, clean, ddl).createOrReplaceTempView(f"stg_{name}")
     reader.to_spark_df(spark, ds.truth.to_frame().astype({"invoice_period": str}), TRUTH_DDL) \
         .createOrReplaceTempView("stg_truth")
-    reader.to_spark_df(spark, ds.decoys.astype({"invoice_period": str}).assign(holdout=ds.decoys["decoy_id"].str.startswith("H_")), DECOY_DDL).createOrReplaceTempView("stg_decoys")
+    reader.to_spark_df(spark, ds.decoys.astype({"invoice_period": str}).assign(holdout=ds.decoys["decoy_id"].str.match(r"^H\d*_")), DECOY_DDL).createOrReplaceTempView("stg_decoys")
     values = {"catalog": catalog, "schema": schema, "source_dir": f"{root.rstrip('/')}/standard"}
     run_dq_checks(spark, values)
     for stmt in load_statements(LOAD_SQL, values):
@@ -94,8 +94,8 @@ def main() -> None:
     p.add_argument("--small", action="store_true", help="same as --scale small")
     p.add_argument("--hard-mode", choices=["true", "false", "default"], default="default",
                    help="hard-mode data (noise, edge bands, decoys); default = hard_mode in config/uc1/gen.yaml")
-    p.add_argument("--holdout", choices=["true", "false", "default"], default="default",
-                   help="hard mode only: add the held-out blind decoys (decoys_holdout.py), scored once in the holdout suite")
+    p.add_argument("--holdout", choices=["true", "false", "v1", "v2", "default"], default="default",
+                   help="hard mode only (v1/v2 = which held-out set): add the held-out blind decoys (decoys_holdout.py), scored once in the holdout suite")
     p.add_argument("--root", default=None, help="output root (default: the Volume root)")
     a = p.parse_args()
     from pyspark.sql import SparkSession
@@ -103,7 +103,7 @@ def main() -> None:
     root = a.root or f"/Volumes/{a.catalog}/{a.schema}/{a.volume}/"
     run(spark, a.catalog, a.schema, root, a.small or a.scale == "small",
         hard_mode=None if a.hard_mode == "default" else a.hard_mode == "true",
-        holdout=None if a.holdout == "default" else a.holdout == "true")
+        holdout=None if a.holdout == "default" else (a.holdout if a.holdout in ("v1", "v2") else a.holdout == "true"))
 
 
 if __name__ == "__main__":

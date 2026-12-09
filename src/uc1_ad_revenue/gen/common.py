@@ -87,7 +87,10 @@ def load_gen_config(path=None, small: bool = False, hard_mode=None, holdout=None
     cfg = yaml.safe_load(Path(path or CONFIG_PATH).read_text(encoding="utf-8"))
     cfg["hard_mode"] = bool(cfg.get("hard_mode", False) if hard_mode is None else hard_mode)
     if holdout is not None:
-        cfg.setdefault("hard", {}).setdefault("holdout", {})["enabled"] = bool(holdout)
+        h = cfg.setdefault("hard", {}).setdefault("holdout", {})
+        h["enabled"] = bool(holdout)
+        if isinstance(holdout, str) and holdout in ("v1", "v2"):      # the holdout set to plant: v1 (U1-4a.1) or v2 (U1-5)
+            h["enabled"], h["set"] = True, holdout
     scale = cfg["small_scale"] if small else 1.0
     fixed = set(cfg.get("fixed", []))
     cfg["targets"] = {k: (v if k in fixed else max(1, int(round(v * scale))))

@@ -38,7 +38,7 @@ variables:
     description: "UC1 hard-mode data and scoring: true or false (false = clean regression baseline)"
     default: "false"
   holdout:
-    description: "UC1 hard mode only: true adds the held-out blind decoys (scored once in the holdout suite)"
+    description: "UC1 hard mode only: true or v1 adds the held-out set v1, v2 adds set v2 (scored once in the holdout suite); false adds none"
     default: "false"
   eval_sets:
     description: "uc1_llm_eval: dev (prompt rounds), gate (judged once) or both"
