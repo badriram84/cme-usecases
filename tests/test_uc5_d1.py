@@ -42,9 +42,9 @@ def test_pipeline_job_chains_the_existing_task_code_in_order():
         assert name in single                                   # the single development jobs stay
 
 
-def test_dashboard_has_six_tiles_and_every_query_names_a_real_table():
+def test_dashboard_has_eight_datasets_and_every_query_names_a_real_table():
     d = json.loads((ROOT / "uc5/dashboards/season_view.lvdash.json").read_text(encoding="utf-8"))
-    assert len(d["datasets"]) == 6 and len(d["pages"][0]["layout"]) >= 6
+    assert len(d["datasets"]) == 8 and len(d["pages"][0]["layout"]) >= 6
     res = yaml.safe_load((ROOT / "uc5/resources/uc5_dashboard.yml").read_text(encoding="utf-8"))["resources"]["dashboards"]["uc5_season_view"]
     assert res["dataset_catalog"] == "${var.catalog}" and res["dataset_schema"] == "${var.schema}"      # no catalog or schema in the queries
     assert not re.search(r"\bworkspace\.|cme_uc5", json.dumps(d))
