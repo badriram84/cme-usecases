@@ -1,0 +1,355 @@
+name: uc1_ad_revenue_recovery
+voice:
+  name: en-IN-PrabhatNeural
+  rate: -8%
+hosts:
+  workspace: https://dbc-e3dc4a5e-15bf.cloud.databricks.com
+  app: https://cme-uc1-review-7474651729053242.aws.databricksapps.com
+scenes:
+- id: s01_sector
+  type: card
+  kicker: Communications, Media & Entertainment
+  title: Communications, Media & Entertainment · Advertising sales
+  narration: This is a use case from the media and advertising side of our CME vertical.
+- id: s02_title
+  type: card
+  kicker: Use case
+  title: Ad Revenue Recovery
+  narration: It's called Ad Revenue Recovery.
+- id: s03_gap
+  type: card
+  kicker: The problem
+  title: Booked → served → verified → billed → paid. Revenue slips where these disagree.
+  narration: Every ad campaign moves through orders, delivery, third-party verification, invoices and payments. When those systems disagree, revenue quietly slips through the gaps.
+- id: s04_flashes
+  type: flash
+  kicker: Why it matters
+  flashes:
+  - figure: 'US local advertising: $184.5B in 2026'
+    source: BIA, Apr 2026
+  - figure: 'US connected TV ad spend: $29.3B in 2026'
+    source: IAB, Jul 2026
+  - figure: Over half of digital media payments arrived late in 2025
+    source: PYMNTS Intelligence and Edenred Pay, Oct 2025
+  - figure: 30–40% of agency finance leaders' time goes on invoice reconciliation
+    source: AvidXchange agency survey, May 2025
+  - figure: Top advertisers lose 19% of programmatic spend to media-quality issues
+    source: ANA, May 2026
+  narration: The money is large and growing, and matching it is still slow, manual work for sellers, agencies and advertisers alike.
+- id: s05_options
+  type: options
+  kicker: What EXL proposes
+  title: 'EXL Ad Revenue Recovery: a ledger, recovery rules, a review app and an AI explainer'
+  highlight: 1
+  options:
+  - label: Option 1
+    text: 'Open source or bring your own platform: the same design on open-source components in your cloud'
+  - label: Option 2
+    text: 'Fully on Databricks: Unity Catalog, Lakeflow Jobs, Lakebase, Databricks Apps, Model Serving, AI/BI and Genie'
+  lines:
+  - 'At EXL, we''ve built a recovery engine: one ledger across all the systems, rules that find the gaps, a review app, and an AI assistant that explains each case.'
+  - It can be delivered two ways. First, on open-source components, or on the data platform you already have.
+  - Second, hosted completely on Databricks.
+  - Today I'll show you the Databricks version.
+- id: s06_flow
+  type: flow
+  kicker: The flow
+  steps:
+  - Booked
+  - Served
+  - Verified
+  - Billable
+  - Billed
+  - Paid
+  marks:
+  - 1
+  - 2
+  - 3
+  notes:
+  - Every difference between two systems becomes a case with a dollar amount
+  lines:
+  - 'Every order line goes through six steps: booked, served, verified, billable, billed and paid.'
+  - We compare them line by line, month by month, and every difference becomes a case with a dollar amount.
+- id: s07_dashboard
+  type: browser
+  lines:
+  - 'This is one quarter for a seller, across linear, streaming and digital: $37.6 million booked.'
+  steps:
+  - do: goto
+    url: '{workspace}/dashboardsv3/01f1f3decb4f12ccb3e5477a7d0b8aee/published'
+    settle: 12000
+  - do: wait_text
+    text: Booked to paid
+    timeout: 60
+    pause: 2
+  - do: say
+    pause: 6
+  - do: scroll
+    dy: 500
+    pause: 5
+  - do: scroll
+    dy: -500
+    pause: 2
+- id: s08_job
+  type: browser
+  redact: true
+  lines:
+  - One pipeline generates the quarter, reads the invoice PDFs, builds the revenue ledger with 11 recovery checks, and scores itself against known answers.
+  steps:
+  - do: goto
+    url: '{workspace}/jobs/280470929033201'
+    settle: 6000
+  - do: wait_text
+    text: Run now
+    timeout: 60
+    pause: 1
+  - do: say
+    pause: 3
+  - do: click
+    role: tab
+    name: Runs
+    pause: 3
+  - do: click
+    css: a[href*='/runs/']
+    nth: 0
+    pause: 8
+- id: s09_lineage
+  type: browser
+  redact: true
+  lines:
+  - Everything is governed in Unity Catalog, and lineage shows how each case is built from the source tables.
+  steps:
+  - do: goto
+    url: '{workspace}/explore/data/workspace/cme_uc1/gold_review_cases'
+    settle: 7000
+  - do: wait_text
+    text: gold_review_cases
+    timeout: 60
+    pause: 1
+  - do: say
+    pause: 2
+  - do: click
+    role: tab
+    name: Lineage
+    pause: 3
+  - do: click
+    text: See lineage graph
+    pause: 10
+- id: s10_score
+  type: card
+  kicker: Scored against known answers · hard mode
+  title: 466 of 466 planted gaps found
+  sub: Hundreds of look-alike cases that should not be flagged. Synthetic data.
+  narration: On test data with 466 planted gaps and hundreds of look-alike cases that should not be flagged, it found all 466.
+- id: s11_holdout
+  type: card
+  kicker: Blind look-alikes, written by someone who never saw the rules
+  title: None of 85 flagged under the check they imitated
+  sub: Three seeds pooled. Synthetic data.
+  narration: Then we had look-alikes written blind, by someone who never saw the rules. It flagged none of 85 under the check they imitated.
+- id: s12_pdf
+  type: browser
+  lines:
+  - It also reads invoice PDFs. Tables are read by code, not by the model, and every value is checked against the page. A PDF that fails a check goes to a person, never to a finding.
+  steps:
+  - do: goto
+    url: '{app}'
+    settle: 6000
+  - do: click
+    role: link
+    name: Case
+    exact: true
+    pause: 3
+  - do: select
+    label: Case
+    value: ORD-1118-04|L13
+  - do: say
+    pause: 4
+  - do: scroll
+    dy: 450
+    pause: 5
+- id: s13_queue
+  type: browser
+  lines:
+  - The review queue. 422 cases, worth $341 thousand recoverable, ranked by amount, age and confidence.
+  steps:
+  - do: goto
+    url: '{app}'
+    settle: 6000
+  - do: say
+    pause: 5
+  - do: highlight
+    text: Recoverable $ (shown)
+    pause: 4
+- id: s14_l1
+  type: browser
+  attempts: 6
+  lines:
+  - Here's an under-delivery case across two months. The facts are on one card, month by month.
+  - The explanation is written from the facts, at no model cost. If I want softer words, Rephrase uses the model, with every number checked.
+  steps:
+  - do: goto
+    url: '{app}'
+    settle: 6000
+  - do: click
+    role: link
+    name: Case
+    exact: true
+    pause: 3
+  - do: select
+    label: Case
+    value: ORD-1134-01|L1
+  - do: say
+    pause: 5
+  - do: scroll
+    dy: 300
+    pause: 3
+  - do: say
+    pause: 1
+  - do: click
+    role: button
+    name: Rephrase
+    exact: true
+    pause: 2
+  - do: wait_text
+    text: checks passed
+    fail_text: failed a check
+    timeout: 90
+    pause: 5
+- id: s15_l13
+  type: browser
+  lines:
+  - Here the station's invoice shows a different rate from our billing system, line by line, with the text from the page.
+  steps:
+  - do: goto
+    url: '{app}'
+    settle: 6000
+  - do: click
+    role: link
+    name: Case
+    exact: true
+    pause: 3
+  - do: select
+    label: Case
+    value: ORD-1118-04|L13
+  - do: say
+    pause: 4
+  - do: scroll
+    dy: 450
+    pause: 6
+- id: s16_draft
+  type: browser
+  attempts: 3
+  lines:
+  - A draft note to the agency, marked as a draft. I edit it, and the edit is saved as a new version.
+  steps:
+  - do: goto
+    url: '{app}'
+    settle: 6000
+  - do: click
+    role: link
+    name: Case
+    exact: true
+    pause: 3
+  - do: select
+    label: Case
+    value: ORD-1118-04|L13
+  - do: scroll
+    dy: 900
+    pause: 2
+  - do: say
+    pause: 1
+  - do: click
+    role: button
+    name: Generate draft note (mid tier)
+    pause: 2
+  - do: wait_text
+    text: DRAFT for internal review
+    fail_text: Draft withheld
+    timeout: 90
+    pause: 4
+  - do: type
+    label: Edit
+    value: ' Please confirm the corrected rate by Friday.'
+    pause: 2
+  - do: click
+    role: button
+    name: Save as new version
+    pause: 3
+  - do: click
+    text: All versions
+    pause: 5
+- id: s17_decision
+  type: browser
+  lines:
+  - A person decides every case. Nothing is sent from the app.
+  steps:
+  - do: goto
+    url: '{app}'
+    settle: 6000
+  - do: click
+    role: link
+    name: Case
+    exact: true
+    pause: 3
+  - do: select
+    label: Case
+    value: ORD-1118-04|L13
+  - do: scroll
+    dy: 1800
+    pause: 1
+  - do: say
+    pause: 2
+  - do: fill
+    label: Note (kept with the decision)
+    value: agency to confirm line
+    enter: true
+    pause: 2
+  - do: click
+    role: button
+    name: Needs info
+    pause: 5
+- id: s18_genie
+  type: browser
+  lines:
+  - And leaders can simply ask in plain English.
+  steps:
+  - do: goto
+    url: '{workspace}/genie/rooms/01f1f3e169741cde8e3dbd0e2d793e55'
+    settle: 7000
+  - do: say
+    pause: 2
+  - do: click
+    role: button
+    name: Which advertisers have the most recoverable
+    pause: 3
+  - do: wait_text
+    text: Show code
+    timeout: 150
+    pause: 3
+  - do: pause
+    pause: 6
+- id: s19_usage
+  type: browser
+  lines:
+  - The model only reads, explains and drafts. All money maths is SQL. A full diagnostic run costs a fraction of a cent.
+  steps:
+  - do: goto
+    url: '{app}'
+    settle: 6000
+  - do: click
+    role: link
+    name: Usage
+    exact: true
+    pause: 4
+  - do: say
+    pause: 6
+- id: s20_ask
+  type: card
+  kicker: Next step
+  title: 'Let''s measure your recovery on one quarter of invoices: open source, your platform, or Databricks'
+  narration: We'd start by measuring your actual recovery on one quarter of your invoices, on the platform that suits you.
+- id: s21_end
+  type: end
+  title: Thank you
+  narration: Thank you.

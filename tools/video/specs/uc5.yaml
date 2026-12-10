@@ -1,0 +1,400 @@
+name: uc5_venue_pricing_studio
+voice:
+  name: en-IN-PrabhatNeural
+  rate: -8%
+hosts:
+  workspace: https://dbc-e3dc4a5e-15bf.cloud.databricks.com
+  app: https://cme-uc5-studio-7474651729053242.aws.databricksapps.com
+scenes:
+- id: s01_sector
+  type: card
+  kicker: Communications, Media & Entertainment
+  title: Communications, Media & Entertainment · Sports & live entertainment
+  narration: This is a use case from the sports and live entertainment side of our CME vertical.
+- id: s02_title
+  type: card
+  kicker: Use case
+  title: Venue Pricing Studio
+  narration: It's called Venue Pricing Studio.
+- id: s03_problem
+  type: card
+  kicker: The problem
+  title: Every show needs its own seat map, its own prices, and a plan for seats that won't sell on their own.
+  narration: Before a single ticket is sold, every show needs its own seat map. Then the venue has to price each section well, and decide what to do with the seats that won't sell on their own.
+- id: s04_flashes
+  type: flash
+  kicker: Why it matters
+  flashes:
+  - figure: About 170M tickets sold by late October, already above all of 2025
+    source: Largest promoter-ticketer, Q3 2026 results, Nov 2026
+  - figure: 'Live music worldwide: above $41.5B by 2030'
+    source: PwC Global Entertainment & Media Outlook, Jun 2026
+  - figure: 40% of event organisers used dynamic pricing in 2024; 54% open to it
+    source: Eventex survey cited by Softjourn, Feb 2026
+  - figure: 64% of UK adults call dynamic pricing unfair
+    source: YouGov, 2024
+  - figure: 'New rules: accessible-seat parity, all-in prices, max-price disclosure'
+    source: US DOJ ADA guidance; US and EU pricing rules
+  narration: Live events are bigger than ever, pricing is moving fast, and fans and regulators expect it to be fair and clear.
+- id: s05_options
+  type: options
+  kicker: What EXL proposes
+  title: 'EXL Venue Pricing Studio: seat manifests, sales forecast, price bands and an allotment plan, with an AI assistant'
+  highlight: 1
+  options:
+  - label: Option 1
+    text: 'Open source or bring your own platform: the same design on open-source components in your cloud'
+  - label: Option 2
+    text: 'Fully on Databricks: Unity Catalog, Lakeflow Jobs, Lakebase, Databricks Apps, MLflow, Model Serving, AI/BI and Genie'
+  lines:
+  - At EXL, we've built a studio that helps a venue build each show's seat map faster, price it with clear reasons, and plan what to do with unsold seats.
+  - It can be delivered two ways. First, on open-source components, or on the data platform you already have.
+  - Second, hosted completely on Databricks.
+  - Today I'll show you the Databricks version.
+- id: s06_flow
+  type: flow
+  kicker: The flow
+  steps:
+  - Capacity
+  - Kills
+  - Accessible and ops seats
+  - Holds
+  - Sellable
+  notes:
+  - Sellable  >  sales pace  >  price bands  >  allotment
+  lines:
+  - Every show starts from the building's capacity. The production removes some seats, accessible seats are protected, partners hold blocks, and what's left is sellable.
+  - 'Then: how fast is it selling, what should each section cost, and what do we do with seats that won''t sell on their own.'
+- id: s07_dashboard
+  type: browser
+  lines:
+  - 'This is the season view: 300 events in one arena, sales against forecast, price changes by level, and the allotment plan.'
+  - 'For one show, the seat waterfall: 18,000 capacity down to 13,724 sellable.'
+  steps:
+  - do: goto
+    url: '{workspace}/dashboardsv3/01f1f3a090d71b0b911b63b988e206ca/published'
+    settle: 8000
+  - do: wait_text
+    text: Sell-through
+    timeout: 60
+    pause: 2
+  - do: say
+    pause: 6
+  - do: highlight
+    text: Seat waterfall
+    pause: 2
+  - do: say
+    pause: 6
+  redact: true
+- id: s08_job
+  type: browser
+  lines:
+  - 'One pipeline runs it end to end: season data, seat manifests, sales forecast, price recommendations, allotment plan, and a score against known answers. It runs in about 9 minutes.'
+  steps:
+  - do: goto
+    url: '{workspace}/jobs/48494150278761'
+    settle: 6000
+  - do: wait_text
+    text: Run now
+    timeout: 60
+    pause: 1
+  - do: say
+    pause: 3
+  - do: click
+    role: tab
+    name: Runs
+    pause: 3
+  - do: click
+    css: a[href*='/runs/']
+    nth: 0
+    pause: 8
+  redact: true
+- id: s09_lineage
+  type: browser
+  lines:
+  - Every table is governed in Unity Catalog, with lineage back to the source tables.
+  steps:
+  - do: goto
+    url: '{workspace}/explore/data/workspace/cme_uc5/gold_sales_pace'
+    settle: 7000
+  - do: say
+    pause: 2
+  - do: click
+    role: tab
+    name: Lineage
+    pause: 3
+  - do: click
+    text: See lineage graph
+    pause: 10
+  redact: true
+- id: s10_forecast
+  type: browser
+  lines:
+  - We tested Databricks' built-in forecast against our own model based on similar past events. Close to the show they're about the same. A month out, when the pricing and allotment decisions are made,
+    ours is about twice as accurate, so that's the one we use.
+  steps:
+  - do: goto
+    url: '{workspace}/dashboardsv3/01f1f3a090d71b0b911b63b988e206ca/published'
+    settle: 8000
+  - do: wait_text
+    text: Forecast error
+    timeout: 60
+    pause: 2
+  - do: highlight
+    text: Forecast error
+    pause: 1
+  - do: say
+    pause: 10
+- id: s11_waterfall
+  type: browser
+  lines:
+  - 'Here''s one show: capacity, kills, holds, sellable, checked against the deal sheet.'
+  steps:
+  - do: goto
+    url: '{app}'
+    settle: 6000
+  - do: click
+    role: link
+    name: Manifest
+    exact: true
+    pause: 3
+  - do: select
+    label: Event
+    value: EVT-2001
+  - do: say
+    pause: 4
+  - do: scroll
+    dy: 500
+    pause: 5
+- id: s12_edit_ask
+  type: browser
+  lines:
+  - I can type an edit in plain English. It asks when to release the hold, instead of guessing.
+  steps:
+  - do: goto
+    url: '{app}'
+    settle: 6000
+  - do: click
+    role: link
+    name: Edit
+    exact: true
+    pause: 3
+  - do: select
+    label: Event
+    value: EVT-2001
+  - do: say
+    pause: 1
+  - do: fill
+    label: What should change?
+    value: Hold section 105 row C seats 1-4 for the sponsor.
+    clear: true
+    pause: 1
+  - do: click
+    role: button
+    name: Preview
+    exact: true
+    pause: 1
+  - do: wait_text
+    text: 'Question:'
+    timeout: 90
+    pause: 3
+  - do: pause
+    pause: 3
+  attempts: 3
+- id: s13_edit_apply
+  type: browser
+  lines:
+  - Answered, and it lands as a new version with exactly which seats changed.
+  steps:
+  - do: goto
+    url: '{app}'
+    settle: 6000
+  - do: click
+    role: link
+    name: Edit
+    exact: true
+    pause: 3
+  - do: select
+    label: Event
+    value: EVT-2001
+  - do: say
+    pause: 1
+  - do: fill
+    label: What should change?
+    value: Hold section 102 row B seats 5-8 for the sponsor until Friday.
+    clear: true
+    pause: 1
+  - do: click
+    role: button
+    name: Preview
+    exact: true
+    pause: 1
+  - do: wait_text
+    text: seats change
+    timeout: 90
+    pause: 3
+  - do: scroll
+    dy: 400
+    pause: 3
+  - do: click
+    role: button
+    name: Apply (creates a new version)
+    exact: true
+    pause: 1
+  - do: wait_text
+    text: Saved as
+    timeout: 60
+    pause: 4
+  attempts: 3
+- id: s14_blocked
+  type: browser
+  lines:
+  - If an edit would push the show outside the deal capacity, it's blocked with the reason. Nothing changes.
+  steps:
+  - do: goto
+    url: '{app}'
+    settle: 6000
+  - do: click
+    role: link
+    name: Edit
+    exact: true
+    pause: 3
+  - do: select
+    label: Event
+    value: EVT-2002
+  - do: say
+    pause: 1
+  - do: click
+    role: button
+    name: Example 6
+    exact: true
+    pause: 1
+  - do: click
+    role: button
+    name: Preview
+    exact: true
+    pause: 1
+  - do: wait_text
+    text: Blocked by the manifest checks
+    timeout: 90
+    pause: 5
+  attempts: 3
+- id: s15_prices
+  type: browser
+  lines:
+  - 'Each price level gets a recommendation and a plain reason: pace, resale, weekday. Most move down a little, not up.'
+  steps:
+  - do: goto
+    url: '{app}'
+    settle: 6000
+  - do: click
+    role: link
+    name: Pricing
+    exact: true
+    pause: 3
+  - do: select
+    label: Event
+    value: EVT-2001
+  - do: say
+    pause: 5
+  - do: scroll
+    dy: 500
+    pause: 3
+  - do: click
+    role: button
+    name: Explain
+    exact: true
+    pause: 2
+  - do: wait_text
+    text: approval
+    timeout: 90
+    pause: 4
+  attempts: 3
+- id: s16_allot
+  type: browser
+  lines:
+  - For seats that won't sell on their own, it suggests a price change first, then releasing holds, then partners, with a floor price and a date. Every decision is logged.
+  steps:
+  - do: goto
+    url: '{app}'
+    settle: 6000
+  - do: click
+    role: link
+    name: Allotment
+    exact: true
+    pause: 3
+  - do: select
+    label: Event
+    value: EVT-2001
+  - do: say
+    pause: 6
+  - do: scroll
+    dy: 500
+    pause: 3
+  - do: click
+    role: link
+    name: Pricing
+    exact: true
+    pause: 4
+  - do: scroll
+    dy: 900
+    pause: 2
+  - do: fill
+    label: Note
+    value: approved for the pilot
+    enter: true
+    pause: 1
+  - do: click
+    role: button
+    name: Approve
+    exact: true
+    pause: 1
+  - do: wait_text
+    text: No price was changed
+    timeout: 60
+    pause: 4
+- id: s17_genie
+  type: browser
+  lines:
+  - And leaders can simply ask in plain English.
+  steps:
+  - do: goto
+    url: '{workspace}/genie/rooms/01f1f3a1406c18bfa72d101052110131'
+    settle: 7000
+  - do: say
+    pause: 2
+  - do: fill
+    css: textarea
+    value: Which price levels are recommended to go down the most, and why?
+    enter: true
+    pause: 2
+  - do: wait_text
+    text: Show code
+    timeout: 150
+    pause: 10
+- id: s18_usage
+  type: browser
+  lines:
+  - The model only reads requests and writes explanations. All the maths is code. Over four thousand model calls in testing cost about thirty-five cents.
+  steps:
+  - do: goto
+    url: '{workspace}/dashboardsv3/01f1f3a090d71b0b911b63b988e206ca/published'
+    settle: 8000
+  - do: wait_text
+    text: LLM usage
+    timeout: 60
+    pause: 2
+  - do: highlight
+    text: LLM usage
+    pause: 1
+  - do: say
+    pause: 8
+- id: s19_ask
+  type: card
+  kicker: Next step
+  title: One-venue pilot · measured against a holdout · open source, your platform, or Databricks
+  narration: We'd start with one venue, measure the result against a holdout, on the platform that suits you.
+- id: s20_end
+  type: end
+  title: Thank you
+  narration: Thank you.
