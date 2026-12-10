@@ -5,7 +5,8 @@
    "displayName": "Sell-through vs pace",
    "queryLines": [
     "SELECT p.event_id, CAST(round(100.0*sum(f.sold_to_date)/sum(p.seats),1) AS DOUBLE) AS sold_pct,\n",
-    "       CAST(round(100.0*sum(f.forecast_p50)/sum(p.seats),1) AS DOUBLE) AS forecast_final_pct\n",
+    "       CAST(round(GREATEST(LEAST(100.0*sum(f.forecast_p50)/sum(p.seats),100)-100.0*sum(f.sold_to_date)/sum(p.seats),0),1) AS DOUBLE) AS still_to_sell_pct,\n",
+    "       CAST(round(LEAST(100.0*sum(f.forecast_p50)/sum(p.seats),100),1) AS DOUBLE) AS forecast_final_pct\n",
     "FROM gold_sellthrough_forecast f\n",
     "JOIN gold_sales_pace p ON p.event_id=f.event_id AND p.section=f.section AND p.price_level=f.price_level AND p.days_out=f.days_out\n",
     "JOIN silver_events e ON e.event_id=f.event_id\n",
@@ -17,11 +18,12 @@
    "name": "d_waterfall",
    "displayName": "Seat waterfall",
    "queryLines": [
-    "SELECT 1 AS step_no, '1 Capacity' AS step, capacity AS seats FROM gold_manifest_waterfall WHERE event_id=:event_id AND version_no=(SELECT max(version_no) FROM gold_manifest_waterfall WHERE event_id=:event_id)\n",
-    "UNION ALL SELECT 2, '2 Kills', kills_confirmed+kills_pending FROM gold_manifest_waterfall WHERE event_id=:event_id AND version_no=(SELECT max(version_no) FROM gold_manifest_waterfall WHERE event_id=:event_id)\n",
-    "UNION ALL SELECT 3, '3 Accessible and ops', accessible_ops FROM gold_manifest_waterfall WHERE event_id=:event_id AND version_no=(SELECT max(version_no) FROM gold_manifest_waterfall WHERE event_id=:event_id)\n",
-    "UNION ALL SELECT 4, '4 Holds', holds_total FROM gold_manifest_waterfall WHERE event_id=:event_id AND version_no=(SELECT max(version_no) FROM gold_manifest_waterfall WHERE event_id=:event_id)\n",
-    "UNION ALL SELECT 5, '5 Sellable', sellable FROM gold_manifest_waterfall WHERE event_id=:event_id AND version_no=(SELECT max(version_no) FROM gold_manifest_waterfall WHERE event_id=:event_id)\n",
+    "WITH w AS (SELECT * FROM gold_manifest_waterfall WHERE event_id=COALESCE(:event_id,(SELECT min(event_id) FROM gold_manifest_waterfall)) QUALIFY version_no=max(version_no) OVER (PARTITION BY event_id))\n",
+    "SELECT 1 AS step_no, '1 Capacity' AS step, capacity AS seats FROM w\n",
+    "UNION ALL SELECT 2, '2 Kills (confirmed + pending)', kills_confirmed+kills_pending FROM w\n",
+    "UNION ALL SELECT 3, '3 Accessible and ops', accessible_ops FROM w\n",
+    "UNION ALL SELECT 4, '4 Holds', holds_total FROM w\n",
+    "UNION ALL SELECT 5, '5 Sellable', sellable FROM w\n",
     "ORDER BY 1\n"
    ],
    "parameters": [
@@ -43,12 +45,27 @@
    ]
   },
   {
+   "name": "d_events",
+   "displayName": "Event list",
+   "queryLines": [
+    "SELECT DISTINCT event_id FROM gold_manifest_waterfall ORDER BY 1\n"
+   ]
+  },
+  {
    "name": "d_price",
    "displayName": "Price change by level",
    "queryLines": [
-    "SELECT concat('Level ', price_level) AS price_level, reason AS reason_code, CAST(round(avg(change_pct),2) AS DOUBLE) AS avg_change_pct, count(*) AS recommendations\n",
-    "FROM (SELECT price_level, change_pct, explode(split(reason_codes, ',')) AS reason FROM gold_price_recommendation WHERE days_out=14)\n",
-    "GROUP BY 1,2 ORDER BY 1,2\n"
+    "SELECT concat('Level ', price_level) AS price_level, CAST(round(avg(change_pct),2) AS DOUBLE) AS avg_change_pct, count(*) AS recommendations\n",
+    "FROM gold_price_recommendation WHERE days_out=14 GROUP BY price_level ORDER BY price_level\n"
+   ]
+  },
+  {
+   "name": "d_reason",
+   "displayName": "Recommendations by reason code",
+   "queryLines": [
+    "SELECT reason AS reason_code, count(*) AS recommendations\n",
+    "FROM (SELECT explode(split(reason_codes, ',')) AS reason FROM gold_price_recommendation WHERE days_out=14)\n",
+    "GROUP BY 1 ORDER BY 2 DESC\n"
    ]
   },
   {
@@ -100,8 +117,8 @@
            "expression": "`sold_pct`"
           },
           {
-           "name": "forecast_final_pct",
-           "expression": "`forecast_final_pct`"
+           "name": "still_to_sell_pct",
+           "expression": "`still_to_sell_pct`"
           }
          ],
          "disaggregated": true
@@ -126,18 +143,19 @@
          "fields": [
           {
            "fieldName": "sold_pct",
-           "displayName": "Sold so far (% of seats)"
+           "displayName": "Sold so far"
           },
           {
-           "fieldName": "forecast_final_pct",
-           "displayName": "Forecast at event day (% of seats)"
+           "fieldName": "still_to_sell_pct",
+           "displayName": "Still to sell (forecast)"
           }
-         ]
+         ],
+         "displayName": "% of seats (bar top = forecast at event day, max 100)"
         }
        },
        "frame": {
         "showTitle": true,
-        "title": "Sell-through vs pace, events in the next 30 days (14 days out)"
+        "title": "Sell-through, events in the next 30 days: bar height = forecast at event day (% of seats), sold so far inside it"
        }
       }
      },
@@ -185,19 +203,19 @@
          "scale": {
           "type": "categorical"
          },
-         "displayName": "step"
+         "displayName": "Step"
         },
         "y": {
          "fieldName": "seats",
          "scale": {
           "type": "quantitative"
          },
-         "displayName": "seats"
+         "displayName": "Seats"
         }
        },
        "frame": {
         "showTitle": true,
-        "title": "Seat waterfall for one event (pick the event on the right)"
+        "title": "Seat waterfall for the picked event: capacity, kills, accessible/ops, holds, sellable"
        }
       }
      },
@@ -213,7 +231,20 @@
       "name": "w_pick",
       "queries": [
        {
-        "name": "q_ev",
+        "name": "q_vals",
+        "query": {
+         "datasetName": "d_events",
+         "fields": [
+          {
+           "name": "event_id",
+           "expression": "`event_id`"
+          }
+         ],
+         "disaggregated": false
+        }
+       },
+       {
+        "name": "q_param",
         "query": {
          "datasetName": "d_waterfall",
          "parameters": [
@@ -232,8 +263,13 @@
        "encodings": {
         "fields": [
          {
+          "fieldName": "event_id",
+          "displayName": "event_id",
+          "queryName": "q_vals"
+         },
+         {
           "parameterName": "event_id",
-          "queryName": "q_ev"
+          "queryName": "q_param"
          }
         ]
        },
@@ -264,10 +300,6 @@
            "expression": "`price_level`"
           },
           {
-           "name": "reason_code",
-           "expression": "`reason_code`"
-          },
-          {
            "name": "avg_change_pct",
            "expression": "`avg_change_pct`"
           }
@@ -285,33 +317,83 @@
          "scale": {
           "type": "categorical"
          },
-         "displayName": "price_level"
+         "displayName": "Price level"
         },
         "y": {
          "fieldName": "avg_change_pct",
          "scale": {
           "type": "quantitative"
          },
-         "displayName": "avg_change_pct"
-        },
-        "color": {
-         "fieldName": "reason_code",
-         "scale": {
-          "type": "categorical"
-         },
-         "displayName": "reason_code"
+         "displayName": "Average recommended change (%)"
         }
        },
        "frame": {
         "showTitle": true,
-        "title": "Recommended price change % by price level and reason code (14 days out)"
+        "title": "Average recommended price change % per price level (14 days out)"
        }
       }
      },
      "position": {
       "x": 6,
       "y": 0,
-      "width": 6,
+      "width": 3,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "w_reason",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "d_reason",
+         "fields": [
+          {
+           "name": "reason_code",
+           "expression": "`reason_code`"
+          },
+          {
+           "name": "recommendations",
+           "expression": "`recommendations`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 3,
+       "widgetType": "bar",
+       "encodings": {
+        "x": {
+         "fieldName": "recommendations",
+         "scale": {
+          "type": "quantitative"
+         },
+         "displayName": "Recommendations"
+        },
+        "y": {
+         "fieldName": "reason_code",
+         "scale": {
+          "type": "categorical",
+          "sort": {
+           "by": "x-reversed"
+          }
+         },
+         "displayName": "Reason code"
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Recommendations by reason code (a recommendation can carry several codes)"
+       }
+      }
+     },
+     "position": {
+      "x": 9,
+      "y": 0,
+      "width": 3,
       "height": 6
      }
     },
