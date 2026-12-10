@@ -25,4 +25,4 @@ if ev:
     st.caption("Creates a new version that is a copy of the chosen one. Nothing is deleted or overwritten.")
     if st.button(f"Roll back to the version selected above (new version)"):
         new = lakebase.rollback(ev["event_id"], vid, ui.user())
-        st.success(f"Created v{new["version_no"]} (a normal version, not a draft) as a copy of the selected version.")
+        st.success(f"Created v{new['version_no']} (a normal version, not a draft) as a copy of the selected version.")
