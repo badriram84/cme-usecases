@@ -55,7 +55,7 @@ variables:
 
 targets:
   dev:
-    mode: development
+    # No `mode: development`: that mode puts "[dev username] " in front of every job and dashboard name (same as uc1).
     default: true
     workspace:
       host: https://dbc-e3dc4a5e-15bf.cloud.databricks.com
