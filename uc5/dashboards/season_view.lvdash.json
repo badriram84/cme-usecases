@@ -1,605 +1,584 @@
 {
- "datasets": [
-  {
-   "name": "d_pace",
-   "displayName": "Sell-through vs pace",
-   "queryLines": [
-    "SELECT p.event_id, CAST(round(100.0*sum(f.sold_to_date)/sum(p.seats),1) AS DOUBLE) AS sold_pct,\n",
-    "       CAST(round(GREATEST(LEAST(100.0*sum(f.forecast_p50)/sum(p.seats),100)-100.0*sum(f.sold_to_date)/sum(p.seats),0),1) AS DOUBLE) AS still_to_sell_pct,\n",
-    "       CAST(round(LEAST(100.0*sum(f.forecast_p50)/sum(p.seats),100),1) AS DOUBLE) AS forecast_final_pct\n",
-    "FROM gold_sellthrough_forecast f\n",
-    "JOIN gold_sales_pace p ON p.event_id=f.event_id AND p.section=f.section AND p.price_level=f.price_level AND p.days_out=f.days_out\n",
-    "JOIN silver_events e ON e.event_id=f.event_id\n",
-    "WHERE f.days_out=14 AND e.event_date BETWEEN current_date() AND date_add(current_date(),30)\n",
-    "GROUP BY p.event_id ORDER BY p.event_id\n"
-   ]
-  },
-  {
-   "name": "d_waterfall",
-   "displayName": "Seat waterfall",
-   "queryLines": [
-    "WITH w AS (SELECT * FROM gold_manifest_waterfall WHERE event_id=COALESCE(:event_id,(SELECT min(event_id) FROM gold_manifest_waterfall)) QUALIFY version_no=max(version_no) OVER (PARTITION BY event_id))\n",
-    "SELECT 1 AS step_no, '1 Capacity' AS step, capacity AS seats FROM w\n",
-    "UNION ALL SELECT 2, '2 Kills (confirmed + pending)', kills_confirmed+kills_pending FROM w\n",
-    "UNION ALL SELECT 3, '3 Accessible and ops', accessible_ops FROM w\n",
-    "UNION ALL SELECT 4, '4 Holds', holds_total FROM w\n",
-    "UNION ALL SELECT 5, '5 Sellable', sellable FROM w\n",
-    "ORDER BY 1\n"
-   ],
-   "parameters": [
+  "datasets": [
     {
-     "displayName": "event_id",
-     "keyword": "event_id",
-     "dataType": "STRING",
-     "defaultSelection": {
-      "values": {
-       "dataType": "STRING",
-       "values": [
+      "name": "d_pace",
+      "displayName": "Sell-through vs pace",
+      "queryLines": [
+        "SELECT p.event_id, CAST(round(100.0*sum(f.sold_to_date)/sum(p.seats),1) AS DOUBLE) AS sold_pct,\n",
+        "       CAST(round(GREATEST(LEAST(100.0*sum(f.forecast_p50)/sum(p.seats),100)-100.0*sum(f.sold_to_date)/sum(p.seats),0),1) AS DOUBLE) AS still_to_sell_pct,\n",
+        "       CAST(round(LEAST(100.0*sum(f.forecast_p50)/sum(p.seats),100),1) AS DOUBLE) AS forecast_final_pct\n",
+        "FROM gold_sellthrough_forecast f\n",
+        "JOIN gold_sales_pace p ON p.event_id=f.event_id AND p.section=f.section AND p.price_level=f.price_level AND p.days_out=f.days_out\n",
+        "JOIN silver_events e ON e.event_id=f.event_id\n",
+        "WHERE f.days_out=14 AND e.event_date BETWEEN current_date() AND date_add(current_date(),30)\n",
+        "GROUP BY p.event_id ORDER BY p.event_id\n"
+      ]
+    },
+    {
+      "name": "d_waterfall",
+      "displayName": "Seat waterfall",
+      "queryLines": [
+        "WITH w AS (SELECT * FROM gold_manifest_waterfall QUALIFY version_no=max(version_no) OVER (PARTITION BY event_id))\n",
+        "SELECT event_id, 1 AS step_order, '1 Capacity' AS step, capacity AS seats FROM w\n",
+        "UNION ALL SELECT event_id, 2, '2 Kills (confirmed + pending)', kills_confirmed+kills_pending FROM w\n",
+        "UNION ALL SELECT event_id, 3, '3 Accessible and ops', accessible_ops FROM w\n",
+        "UNION ALL SELECT event_id, 4, '4 Holds', holds_total FROM w\n",
+        "UNION ALL SELECT event_id, 5, '5 Sellable', sellable FROM w\n"
+      ]
+    },
+    {
+      "name": "d_events",
+      "displayName": "Event list",
+      "queryLines": [
+        "SELECT DISTINCT event_id FROM gold_manifest_waterfall ORDER BY 1\n"
+      ]
+    },
+    {
+      "name": "d_price",
+      "displayName": "Price change by level",
+      "queryLines": [
+        "SELECT concat('Level ', price_level) AS price_level, CAST(round(avg(change_pct),2) AS DOUBLE) AS avg_change_pct, count(*) AS recommendations\n",
+        "FROM gold_price_recommendation WHERE days_out=14 GROUP BY price_level ORDER BY price_level\n"
+      ]
+    },
+    {
+      "name": "d_reason",
+      "displayName": "Recommendations by reason code",
+      "queryLines": [
+        "SELECT reason AS reason_code, count(*) AS recommendations\n",
+        "FROM (SELECT explode(split(reason_codes, ',')) AS reason FROM gold_price_recommendation WHERE days_out=14)\n",
+        "GROUP BY 1 ORDER BY 2 DESC\n"
+      ]
+    },
+    {
+      "name": "d_allot",
+      "displayName": "Allotment action mix",
+      "queryLines": [
+        "SELECT CASE action WHEN 'rescale' THEN 'Rescale' WHEN 'release_holds' THEN 'Release holds' WHEN 'allot_partner' THEN 'Partner' ELSE 'Hold' END AS action,\n",
+        "       count(*) AS sections, sum(qty) AS seats FROM gold_allotment_recommendation WHERE days_out=14 GROUP BY 1 ORDER BY 2 DESC\n"
+      ]
+    },
+    {
+      "name": "d_fc",
+      "displayName": "Forecast accuracy",
+      "queryLines": [
+        "SELECT split(code,':')[0] AS method, CAST(regexp_extract(code,'MAPE_(\\\\d+)',1) AS INT) AS days_out, CAST(round(100*metric_value,2) AS DOUBLE) AS mape_pct\n",
+        "FROM eval_results e WHERE suite='forecast_methods' AND code LIKE '%:MAPE_%'\n",
+        "AND run_ts=(SELECT max(run_ts) FROM eval_results x WHERE x.suite=e.suite AND split(x.code,':')[0]=split(e.code,':')[0]) ORDER BY 1,2\n"
+      ]
+    },
+    {
+      "name": "d_llm",
+      "displayName": "LLM usage",
+      "queryLines": [
+        "SELECT feature, tier, count(*) AS calls, sum(tokens_in) AS tokens_in, sum(tokens_out) AS tokens_out, CAST(round(sum(est_cost),4) AS DOUBLE) AS est_cost_usd\n",
+        "FROM llm_calls GROUP BY 1,2 ORDER BY calls DESC\n"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "season",
+      "displayName": "Season view",
+      "layout": [
         {
-         "value": "EVT-2001"
+          "widget": {
+            "name": "w_pace",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "d_pace",
+                  "fields": [
+                    {
+                      "name": "event_id",
+                      "expression": "`event_id`"
+                    },
+                    {
+                      "name": "sold_pct",
+                      "expression": "`sold_pct`"
+                    },
+                    {
+                      "name": "still_to_sell_pct",
+                      "expression": "`still_to_sell_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "event_id",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Event"
+                },
+                "y": {
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "fields": [
+                    {
+                      "fieldName": "sold_pct",
+                      "displayName": "Sold so far"
+                    },
+                    {
+                      "fieldName": "still_to_sell_pct",
+                      "displayName": "Still to sell (forecast)"
+                    }
+                  ],
+                  "displayName": "% of seats (bar top = forecast at event day, max 100)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Sell-through, events in the next 30 days: bar height = forecast at event day (% of seats), sold so far inside it"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "w_wf",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "d_waterfall",
+                  "fields": [
+                    {
+                      "name": "event_id",
+                      "expression": "`event_id`"
+                    },
+                    {
+                      "name": "step_order",
+                      "expression": "`step_order`"
+                    },
+                    {
+                      "name": "step",
+                      "expression": "`step`"
+                    },
+                    {
+                      "name": "seats",
+                      "expression": "`seats`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "step",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Step"
+                },
+                "y": {
+                  "fieldName": "seats",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Seats"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Seat waterfall for the picked event: capacity, kills, accessible/ops, holds, sellable"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 6,
+            "width": 4,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "w_pick",
+            "queries": [
+              {
+                "name": "q_ev",
+                "query": {
+                  "datasetName": "d_waterfall",
+                  "fields": [
+                    {
+                      "name": "event_id",
+                      "expression": "`event_id`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-single-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "event_id",
+                    "displayName": "event_id",
+                    "queryName": "q_ev"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Event"
+              },
+              "selection": {
+                "defaultSelection": {
+                  "values": {
+                    "dataType": "STRING",
+                    "values": [
+                      {
+                        "value": "EVT-2001"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 6,
+            "width": 2,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "w_price",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "d_price",
+                  "fields": [
+                    {
+                      "name": "price_level",
+                      "expression": "`price_level`"
+                    },
+                    {
+                      "name": "avg_change_pct",
+                      "expression": "`avg_change_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "price_level",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Price level"
+                },
+                "y": {
+                  "fieldName": "avg_change_pct",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Average recommended change (%)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Average recommended price change % per price level (14 days out)"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 0,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "w_reason",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "d_reason",
+                  "fields": [
+                    {
+                      "name": "reason_code",
+                      "expression": "`reason_code`"
+                    },
+                    {
+                      "name": "recommendations",
+                      "expression": "`recommendations`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "recommendations",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Recommendations"
+                },
+                "y": {
+                  "fieldName": "reason_code",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  },
+                  "displayName": "Reason code"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Recommendations by reason code (a recommendation can carry several codes)"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 0,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "w_allot",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "d_allot",
+                  "fields": [
+                    {
+                      "name": "action",
+                      "expression": "`action`"
+                    },
+                    {
+                      "name": "sections",
+                      "expression": "`sections`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "action",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "action"
+                },
+                "y": {
+                  "fieldName": "sections",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "sections"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Allotment actions: sections per action (14 days out)"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 6,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "w_fc",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "d_fc",
+                  "fields": [
+                    {
+                      "name": "days_out",
+                      "expression": "`days_out`"
+                    },
+                    {
+                      "name": "method",
+                      "expression": "`method`"
+                    },
+                    {
+                      "name": "mape_pct",
+                      "expression": "`mape_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "days_out",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "days_out"
+                },
+                "y": {
+                  "fieldName": "mape_pct",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "mape_pct"
+                },
+                "color": {
+                  "fieldName": "method",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "method"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Forecast error (MAPE %) by days out, both methods"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 12,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "w_llm",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "d_llm",
+                  "fields": [
+                    {
+                      "name": "feature",
+                      "expression": "`feature`"
+                    },
+                    {
+                      "name": "tier",
+                      "expression": "`tier`"
+                    },
+                    {
+                      "name": "calls",
+                      "expression": "`calls`"
+                    },
+                    {
+                      "name": "tokens_in",
+                      "expression": "`tokens_in`"
+                    },
+                    {
+                      "name": "tokens_out",
+                      "expression": "`tokens_out`"
+                    },
+                    {
+                      "name": "est_cost_usd",
+                      "expression": "`est_cost_usd`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "feature",
+                    "displayName": "feature"
+                  },
+                  {
+                    "fieldName": "tier",
+                    "displayName": "tier"
+                  },
+                  {
+                    "fieldName": "calls",
+                    "displayName": "calls"
+                  },
+                  {
+                    "fieldName": "tokens_in",
+                    "displayName": "tokens_in"
+                  },
+                  {
+                    "fieldName": "tokens_out",
+                    "displayName": "tokens_out"
+                  },
+                  {
+                    "fieldName": "est_cost_usd",
+                    "displayName": "est_cost_usd"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "LLM usage: calls, tokens, estimated cost"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 12,
+            "width": 6,
+            "height": 6
+          }
         }
-       ]
-      }
-     }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS"
     }
-   ]
-  },
-  {
-   "name": "d_events",
-   "displayName": "Event list",
-   "queryLines": [
-    "SELECT DISTINCT event_id FROM gold_manifest_waterfall ORDER BY 1\n"
-   ]
-  },
-  {
-   "name": "d_price",
-   "displayName": "Price change by level",
-   "queryLines": [
-    "SELECT concat('Level ', price_level) AS price_level, CAST(round(avg(change_pct),2) AS DOUBLE) AS avg_change_pct, count(*) AS recommendations\n",
-    "FROM gold_price_recommendation WHERE days_out=14 GROUP BY price_level ORDER BY price_level\n"
-   ]
-  },
-  {
-   "name": "d_reason",
-   "displayName": "Recommendations by reason code",
-   "queryLines": [
-    "SELECT reason AS reason_code, count(*) AS recommendations\n",
-    "FROM (SELECT explode(split(reason_codes, ',')) AS reason FROM gold_price_recommendation WHERE days_out=14)\n",
-    "GROUP BY 1 ORDER BY 2 DESC\n"
-   ]
-  },
-  {
-   "name": "d_allot",
-   "displayName": "Allotment action mix",
-   "queryLines": [
-    "SELECT CASE action WHEN 'rescale' THEN 'Rescale' WHEN 'release_holds' THEN 'Release holds' WHEN 'allot_partner' THEN 'Partner' ELSE 'Hold' END AS action,\n",
-    "       count(*) AS sections, sum(qty) AS seats FROM gold_allotment_recommendation WHERE days_out=14 GROUP BY 1 ORDER BY 2 DESC\n"
-   ]
-  },
-  {
-   "name": "d_fc",
-   "displayName": "Forecast accuracy",
-   "queryLines": [
-    "SELECT split(code,':')[0] AS method, CAST(regexp_extract(code,'MAPE_(\\\\d+)',1) AS INT) AS days_out, CAST(round(100*metric_value,2) AS DOUBLE) AS mape_pct\n",
-    "FROM eval_results e WHERE suite='forecast_methods' AND code LIKE '%:MAPE_%'\n",
-    "AND run_ts=(SELECT max(run_ts) FROM eval_results x WHERE x.suite=e.suite AND split(x.code,':')[0]=split(e.code,':')[0]) ORDER BY 1,2\n"
-   ]
-  },
-  {
-   "name": "d_llm",
-   "displayName": "LLM usage",
-   "queryLines": [
-    "SELECT feature, tier, count(*) AS calls, sum(tokens_in) AS tokens_in, sum(tokens_out) AS tokens_out, CAST(round(sum(est_cost),4) AS DOUBLE) AS est_cost_usd\n",
-    "FROM llm_calls GROUP BY 1,2 ORDER BY calls DESC\n"
-   ]
-  }
- ],
- "pages": [
-  {
-   "name": "season",
-   "displayName": "Season view",
-   "layout": [
-    {
-     "widget": {
-      "name": "w_pace",
-      "queries": [
-       {
-        "name": "main_query",
-        "query": {
-         "datasetName": "d_pace",
-         "fields": [
-          {
-           "name": "event_id",
-           "expression": "`event_id`"
-          },
-          {
-           "name": "sold_pct",
-           "expression": "`sold_pct`"
-          },
-          {
-           "name": "still_to_sell_pct",
-           "expression": "`still_to_sell_pct`"
-          }
-         ],
-         "disaggregated": true
-        }
-       }
-      ],
-      "spec": {
-       "version": 3,
-       "widgetType": "bar",
-       "encodings": {
-        "x": {
-         "fieldName": "event_id",
-         "scale": {
-          "type": "categorical"
-         },
-         "displayName": "Event"
-        },
-        "y": {
-         "scale": {
-          "type": "quantitative"
-         },
-         "fields": [
-          {
-           "fieldName": "sold_pct",
-           "displayName": "Sold so far"
-          },
-          {
-           "fieldName": "still_to_sell_pct",
-           "displayName": "Still to sell (forecast)"
-          }
-         ],
-         "displayName": "% of seats (bar top = forecast at event day, max 100)"
-        }
-       },
-       "frame": {
-        "showTitle": true,
-        "title": "Sell-through, events in the next 30 days: bar height = forecast at event day (% of seats), sold so far inside it"
-       }
-      }
-     },
-     "position": {
-      "x": 0,
-      "y": 0,
-      "width": 6,
-      "height": 6
-     }
-    },
-    {
-     "widget": {
-      "name": "w_wf",
-      "queries": [
-       {
-        "name": "main_query",
-        "query": {
-         "datasetName": "d_waterfall",
-         "fields": [
-          {
-           "name": "step",
-           "expression": "`step`"
-          },
-          {
-           "name": "seats",
-           "expression": "`seats`"
-          }
-         ],
-         "disaggregated": true,
-         "parameters": [
-          {
-           "name": "event_id",
-           "keyword": "event_id"
-          }
-         ]
-        }
-       }
-      ],
-      "spec": {
-       "version": 3,
-       "widgetType": "bar",
-       "encodings": {
-        "x": {
-         "fieldName": "step",
-         "scale": {
-          "type": "categorical"
-         },
-         "displayName": "Step"
-        },
-        "y": {
-         "fieldName": "seats",
-         "scale": {
-          "type": "quantitative"
-         },
-         "displayName": "Seats"
-        }
-       },
-       "frame": {
-        "showTitle": true,
-        "title": "Seat waterfall for the picked event: capacity, kills, accessible/ops, holds, sellable"
-       }
-      }
-     },
-     "position": {
-      "x": 0,
-      "y": 6,
-      "width": 4,
-      "height": 6
-     }
-    },
-    {
-     "widget": {
-      "name": "w_pick",
-      "queries": [
-       {
-        "name": "q_vals",
-        "query": {
-         "datasetName": "d_events",
-         "fields": [
-          {
-           "name": "event_id",
-           "expression": "`event_id`"
-          }
-         ],
-         "disaggregated": false
-        }
-       },
-       {
-        "name": "q_param",
-        "query": {
-         "datasetName": "d_waterfall",
-         "parameters": [
-          {
-           "name": "event_id",
-           "keyword": "event_id"
-          }
-         ],
-         "disaggregated": false
-        }
-       }
-      ],
-      "spec": {
-       "version": 2,
-       "widgetType": "filter-single-select",
-       "encodings": {
-        "fields": [
-         {
-          "fieldName": "event_id",
-          "displayName": "event_id",
-          "queryName": "q_vals"
-         },
-         {
-          "parameterName": "event_id",
-          "queryName": "q_param"
-         }
-        ]
-       },
-       "frame": {
-        "showTitle": true,
-        "title": "Event"
-       }
-      }
-     },
-     "position": {
-      "x": 4,
-      "y": 6,
-      "width": 2,
-      "height": 6
-     }
-    },
-    {
-     "widget": {
-      "name": "w_price",
-      "queries": [
-       {
-        "name": "main_query",
-        "query": {
-         "datasetName": "d_price",
-         "fields": [
-          {
-           "name": "price_level",
-           "expression": "`price_level`"
-          },
-          {
-           "name": "avg_change_pct",
-           "expression": "`avg_change_pct`"
-          }
-         ],
-         "disaggregated": true
-        }
-       }
-      ],
-      "spec": {
-       "version": 3,
-       "widgetType": "bar",
-       "encodings": {
-        "x": {
-         "fieldName": "price_level",
-         "scale": {
-          "type": "categorical"
-         },
-         "displayName": "Price level"
-        },
-        "y": {
-         "fieldName": "avg_change_pct",
-         "scale": {
-          "type": "quantitative"
-         },
-         "displayName": "Average recommended change (%)"
-        }
-       },
-       "frame": {
-        "showTitle": true,
-        "title": "Average recommended price change % per price level (14 days out)"
-       }
-      }
-     },
-     "position": {
-      "x": 6,
-      "y": 0,
-      "width": 3,
-      "height": 6
-     }
-    },
-    {
-     "widget": {
-      "name": "w_reason",
-      "queries": [
-       {
-        "name": "main_query",
-        "query": {
-         "datasetName": "d_reason",
-         "fields": [
-          {
-           "name": "reason_code",
-           "expression": "`reason_code`"
-          },
-          {
-           "name": "recommendations",
-           "expression": "`recommendations`"
-          }
-         ],
-         "disaggregated": true
-        }
-       }
-      ],
-      "spec": {
-       "version": 3,
-       "widgetType": "bar",
-       "encodings": {
-        "x": {
-         "fieldName": "recommendations",
-         "scale": {
-          "type": "quantitative"
-         },
-         "displayName": "Recommendations"
-        },
-        "y": {
-         "fieldName": "reason_code",
-         "scale": {
-          "type": "categorical",
-          "sort": {
-           "by": "x-reversed"
-          }
-         },
-         "displayName": "Reason code"
-        }
-       },
-       "frame": {
-        "showTitle": true,
-        "title": "Recommendations by reason code (a recommendation can carry several codes)"
-       }
-      }
-     },
-     "position": {
-      "x": 9,
-      "y": 0,
-      "width": 3,
-      "height": 6
-     }
-    },
-    {
-     "widget": {
-      "name": "w_allot",
-      "queries": [
-       {
-        "name": "main_query",
-        "query": {
-         "datasetName": "d_allot",
-         "fields": [
-          {
-           "name": "action",
-           "expression": "`action`"
-          },
-          {
-           "name": "sections",
-           "expression": "`sections`"
-          }
-         ],
-         "disaggregated": true
-        }
-       }
-      ],
-      "spec": {
-       "version": 3,
-       "widgetType": "bar",
-       "encodings": {
-        "x": {
-         "fieldName": "action",
-         "scale": {
-          "type": "categorical"
-         },
-         "displayName": "action"
-        },
-        "y": {
-         "fieldName": "sections",
-         "scale": {
-          "type": "quantitative"
-         },
-         "displayName": "sections"
-        }
-       },
-       "frame": {
-        "showTitle": true,
-        "title": "Allotment actions: sections per action (14 days out)"
-       }
-      }
-     },
-     "position": {
-      "x": 6,
-      "y": 6,
-      "width": 6,
-      "height": 6
-     }
-    },
-    {
-     "widget": {
-      "name": "w_fc",
-      "queries": [
-       {
-        "name": "main_query",
-        "query": {
-         "datasetName": "d_fc",
-         "fields": [
-          {
-           "name": "days_out",
-           "expression": "`days_out`"
-          },
-          {
-           "name": "method",
-           "expression": "`method`"
-          },
-          {
-           "name": "mape_pct",
-           "expression": "`mape_pct`"
-          }
-         ],
-         "disaggregated": true
-        }
-       }
-      ],
-      "spec": {
-       "version": 3,
-       "widgetType": "bar",
-       "encodings": {
-        "x": {
-         "fieldName": "days_out",
-         "scale": {
-          "type": "categorical"
-         },
-         "displayName": "days_out"
-        },
-        "y": {
-         "fieldName": "mape_pct",
-         "scale": {
-          "type": "quantitative"
-         },
-         "displayName": "mape_pct"
-        },
-        "color": {
-         "fieldName": "method",
-         "scale": {
-          "type": "categorical"
-         },
-         "displayName": "method"
-        }
-       },
-       "frame": {
-        "showTitle": true,
-        "title": "Forecast error (MAPE %) by days out, both methods"
-       }
-      }
-     },
-     "position": {
-      "x": 0,
-      "y": 12,
-      "width": 6,
-      "height": 6
-     }
-    },
-    {
-     "widget": {
-      "name": "w_llm",
-      "queries": [
-       {
-        "name": "main_query",
-        "query": {
-         "datasetName": "d_llm",
-         "fields": [
-          {
-           "name": "feature",
-           "expression": "`feature`"
-          },
-          {
-           "name": "tier",
-           "expression": "`tier`"
-          },
-          {
-           "name": "calls",
-           "expression": "`calls`"
-          },
-          {
-           "name": "tokens_in",
-           "expression": "`tokens_in`"
-          },
-          {
-           "name": "tokens_out",
-           "expression": "`tokens_out`"
-          },
-          {
-           "name": "est_cost_usd",
-           "expression": "`est_cost_usd`"
-          }
-         ],
-         "disaggregated": true
-        }
-       }
-      ],
-      "spec": {
-       "version": 2,
-       "widgetType": "table",
-       "encodings": {
-        "columns": [
-         {
-          "fieldName": "feature",
-          "displayName": "feature"
-         },
-         {
-          "fieldName": "tier",
-          "displayName": "tier"
-         },
-         {
-          "fieldName": "calls",
-          "displayName": "calls"
-         },
-         {
-          "fieldName": "tokens_in",
-          "displayName": "tokens_in"
-         },
-         {
-          "fieldName": "tokens_out",
-          "displayName": "tokens_out"
-         },
-         {
-          "fieldName": "est_cost_usd",
-          "displayName": "est_cost_usd"
-         }
-        ]
-       },
-       "frame": {
-        "showTitle": true,
-        "title": "LLM usage: calls, tokens, estimated cost"
-       }
-      }
-     },
-     "position": {
-      "x": 6,
-      "y": 12,
-      "width": 6,
-      "height": 6
-     }
-    }
-   ],
-   "pageType": "PAGE_TYPE_CANVAS"
-  }
- ]
+  ]
 }

@@ -7,7 +7,7 @@
     "SELECT stage, CAST(amt AS DOUBLE) AS amt FROM (\n",
     "  SELECT 1 AS o, '1 Booked' AS stage, SUM(booked_amt) AS amt FROM gold_revenue_ledger UNION ALL\n",
     "  SELECT 2, '2 Served (ad server)', SUM(served_amt) FROM gold_revenue_ledger UNION ALL\n",
-    "  SELECT 3, '3 Verified (3rd party, where measured)', SUM(verified_amt) FROM gold_revenue_ledger UNION ALL\n",
+    "  SELECT 3, '3 Verified (3rd party)', SUM(verified_amt) FROM gold_revenue_ledger UNION ALL\n",
     "  SELECT 4, '4 Billable', SUM(billable_amt) FROM gold_revenue_ledger UNION ALL\n",
     "  SELECT 5, '5 Billed', SUM(billed_amt) FROM gold_revenue_ledger UNION ALL\n",
     "  SELECT 6, '6 Paid', SUM(paid_amt) FROM gold_revenue_ledger) ORDER BY o\n"
