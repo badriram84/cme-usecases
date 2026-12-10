@@ -7,7 +7,7 @@
     "SELECT stage, CAST(amt AS DOUBLE) AS amt FROM (\n",
     "  SELECT 1 AS o, '1 Booked' AS stage, SUM(booked_amt) AS amt FROM gold_revenue_ledger UNION ALL\n",
     "  SELECT 2, '2 Served (ad server)', SUM(served_amt) FROM gold_revenue_ledger UNION ALL\n",
-    "  SELECT 3, '3 Verified (3rd party)', SUM(verified_amt) FROM gold_revenue_ledger UNION ALL\n",
+    "  SELECT 3, '3 Verified (3rd party, where measured)', SUM(verified_amt) FROM gold_revenue_ledger UNION ALL\n",
     "  SELECT 4, '4 Billable', SUM(billable_amt) FROM gold_revenue_ledger UNION ALL\n",
     "  SELECT 5, '5 Billed', SUM(billed_amt) FROM gold_revenue_ledger UNION ALL\n",
     "  SELECT 6, '6 Paid', SUM(paid_amt) FROM gold_revenue_ledger) ORDER BY o\n"
@@ -110,7 +110,7 @@
        },
        "frame": {
         "showTitle": true,
-        "title": "Booked, served, verified, billable, billed, paid (one quarter, US dollars)"
+        "title": "Booked to paid (one quarter, US dollars). Verified is third-party data where measured; the dip is not lost money"
        }
       }
      },
@@ -148,22 +148,21 @@
        "widgetType": "bar",
        "encodings": {
         "x": {
-         "fieldName": "gap_code",
-         "scale": {
-          "type": "categorical"
-         },
-         "displayName": "Rule code"
-        },
-        "y": {
+         "fieldName": "recoverable_usd",
          "scale": {
           "type": "quantitative"
          },
-         "fields": [
-          {
-           "fieldName": "recoverable_usd",
-           "displayName": "Recoverable US dollars"
+         "displayName": "Recoverable US dollars"
+        },
+        "y": {
+         "fieldName": "gap_code",
+         "scale": {
+          "type": "categorical",
+          "sort": {
+           "by": "x-reversed"
           }
-         ]
+         },
+         "displayName": "Rule code"
         }
        },
        "frame": {
@@ -206,22 +205,21 @@
        "widgetType": "bar",
        "encodings": {
         "x": {
-         "fieldName": "advertiser_name",
-         "scale": {
-          "type": "categorical"
-         },
-         "displayName": "Advertiser"
-        },
-        "y": {
+         "fieldName": "recoverable_usd",
          "scale": {
           "type": "quantitative"
          },
-         "fields": [
-          {
-           "fieldName": "recoverable_usd",
-           "displayName": "Recoverable US dollars"
+         "displayName": "Recoverable US dollars"
+        },
+        "y": {
+         "fieldName": "advertiser_name",
+         "scale": {
+          "type": "categorical",
+          "sort": {
+           "by": "x-reversed"
           }
-         ]
+         },
+         "displayName": "Advertiser"
         }
        },
        "frame": {
@@ -234,7 +232,7 @@
       "x": 0,
       "y": 6,
       "width": 6,
-      "height": 6
+      "height": 8
      }
     },
     {
@@ -270,9 +268,16 @@
         "x": {
          "fieldName": "age_band",
          "scale": {
-          "type": "categorical"
+          "type": "categorical",
+          "sort": {
+           "by": "natural"
+          }
          },
-         "displayName": "Age of the invoice month"
+         "displayName": "Age of the invoice month",
+         "axis": {
+          "hideLabels": false,
+          "hideTitle": false
+         }
         },
         "y": {
          "fieldName": "cases",
@@ -299,7 +304,7 @@
       "x": 6,
       "y": 6,
       "width": 6,
-      "height": 6
+      "height": 8
      }
     },
     {
@@ -355,7 +360,7 @@
      },
      "position": {
       "x": 0,
-      "y": 12,
+      "y": 14,
       "width": 6,
       "height": 6
      }
@@ -437,7 +442,7 @@
      },
      "position": {
       "x": 6,
-      "y": 12,
+      "y": 14,
       "width": 6,
       "height": 6
      }
