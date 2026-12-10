@@ -463,7 +463,10 @@
                 "x": {
                   "fieldName": "days_out",
                   "scale": {
-                    "type": "categorical"
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
                   },
                   "displayName": "days_out"
                 },
@@ -484,7 +487,10 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Forecast error (MAPE %) by days out, both methods"
+                "title": "Forecast error by days out (lower is better): built-in forecast vs our comparables model"
+              },
+              "mark": {
+                "layout": "group"
               }
             }
           },
