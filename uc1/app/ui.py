@@ -4,7 +4,8 @@ import re
 import pandas as pd
 import streamlit as st
 
-from core.identity import Reviewers
+from services import paths  # noqa: F401,E402  (puts src/ and the app folder on sys.path; must come before any core import)
+from core.identity import Reviewers  # noqa: E402
 
 
 def user() -> str:
