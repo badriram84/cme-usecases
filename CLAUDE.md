@@ -61,5 +61,6 @@ Two use cases on Databricks sharing one core library:
 
 ## Merge policy
 - Merge into main locally when full `pytest -q` (all use cases) passes and no previously passing suite regresses.
+- Never chain commit and merge in one command. Run the full `pytest -q`, confirm it passes, then merge.
 - A pricing or quality gate is reported as met or missed. Missing it does not block the merge; it blocks "demo-ready".
 - Gates are set before a run and are never changed after seeing a result.
